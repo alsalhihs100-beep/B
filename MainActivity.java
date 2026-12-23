@@ -1,6 +1,7 @@
 package sa.mosaedi.visits;
 
 import android.app.Activity;
+import android.hardware.Camera;
 import java.io.*;
 import android.content.*;
 import android.net.Uri;
@@ -407,21 +408,276 @@ public class MainActivity extends Activity {
             return new String[]{name,city,mobile};
         }
     }
-    public static class Capture extends ContentProvider {
-        public boolean onCreate(){return true;}
-        public String getType(Uri uri){return "image/jpeg";}
-        public Uri insert(Uri u,ContentValues c){throw new UnsupportedOperationException();}
-        public int update(Uri u,ContentValues v,String q,String[] a){return 0;}
-        public int delete(Uri u,String q,String[] a){return 0;}
-        public android.database.Cursor query(Uri u,String[] projection,String q,String[] a,String order){
-            android.database.MatrixCursor c=new android.database.MatrixCursor(new String[]{"_display_name","_size"});
-            c.addRow(new Object[]{"visit.jpg",new File(getContext().getCacheDir(),"visit.jpg").length()});
-            return c;
+    static class Detection {
+        final ArrayList<int[]> boxes=new ArrayList<>();
+        int sharp,small,changes,compared;
+        boolean moving;
+        static byte[] upright(byte[] src,int width,int height,int angle){
+            byte[] out=new byte[width*height];
+            for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+                int k=y*width+x;
+                int pos=angle==90?x*height+height-1-y:angle==270?(width-1-x)*height+y:angle==180?out.length-1-k:k;
+                out[pos]=src[k];
+            }
+            return out;
         }
-        public android.os.ParcelFileDescriptor openFile(Uri uri,String mode) throws FileNotFoundException{
-            if(!"/visit.jpg".equals(uri.getPath()))throw new FileNotFoundException();
-            return android.os.ParcelFileDescriptor.open(new File(getContext().getCacheDir(),"visit.jpg"),
-                android.os.ParcelFileDescriptor.parseMode(mode));
+        Detection(byte[] p,byte[] old,int w,int h){
+            int step=Math.max(2,w/260);
+            if(old!=null&&old.length==p.length){
+                for(int y=step;y<h-step;y+=step)for(int x=step;x<w-step;x+=step){
+                    int k=y*w+x;
+                    if(Math.abs((p[k]&255)-(old[k]&255))>22)changes++;
+                    compared++;
+                }
+                moving=changes*100>compared*3;
+            }
+            for(int col=0;col<3;col++){
+                int a=w*new int[]{3,31,59}[col]/100;
+                int b=w*new int[]{31,59,91}[col]/100;
+                int start=-1,last=0,gap=Math.max(2,w/330),d=Math.max(3,w/90);
+                for(int y=0;y<=h;y++){
+                    int count=0;
+                    if(y<h)for(int x=a;x<b;x++){
+                        int k=y*w+x,v=p[k]&255;
+                        if((p[k-d]&255)-v>15 && (p[k+d]&255)-v>15)count++;
+                    }
+                    if(count>=Math.max(4,w/165)){
+                        if(start<0)start=y;
+                        last=y;
+                    }else if(start>=0 && (y-last>gap || y==h)){
+                        if(last-start>=Math.max(3,w/250) && last-start<w/13){
+                            int left=b,right=a,strokes=0,edge=0,n=0;
+                            boolean ink=false;
+                            for(int x=a;x<b;x++){
+                                boolean dark=false;
+                                for(int j=start;j<=last;j++){
+                                    int k=j*w+x,v=p[k]&255;
+                                    if((p[k-d]&255)-v>15 && (p[k+d]&255)-v>15){
+                                        dark=true;
+                                        edge+=Math.max(Math.abs((p[k+1]&255)-v),Math.abs((p[k-1]&255)-v));n++;
+                                    }
+                                }
+                                if(dark){
+                                    left=Math.min(left,x);right=x;
+                                    if(!ink)strokes++;
+                                }
+                                ink=dark;
+                            }
+                            if(strokes>=3 && right-left>Math.max(w/24,(last-start)*2) && n>0){
+                                int margin=Math.max(3,w/180);
+                                boxes.add(new int[]{left-margin,start-margin,right+margin,last+margin});
+                                if(edge/n>=12)sharp++;
+                                if(last-start<w/105)small++;
+                            }
+                        }
+                        start=-1;
+                    }
+                }
+            }
+        }
+        int quality(){
+            if(moving)return 1;
+            if(boxes.isEmpty() || small*3>boxes.size()*2)return 2;
+            if(sharp*3<boxes.size())return 3;
+            return 0;
+        }
+    }
+    @SuppressWarnings("deprecation")
+    public static class LiveCamera extends Activity implements TextureView.SurfaceTextureListener {
+        Camera cam;
+        TextureView preview;
+        FrameLayout stage,frame;
+        Guide guide;
+        TextView hint;
+        Button shutter;
+        volatile boolean busy,ocrBusy;
+        boolean active,shooting;
+        int generation;
+        long last,ocrTime;
+        byte[] previous;
+        final java.util.concurrent.ExecutorService analysis=java.util.concurrent.Executors.newSingleThreadExecutor();
+        final java.util.concurrent.ExecutorService reader=java.util.concurrent.Executors.newSingleThreadExecutor();
+        com.googlecode.tesseract.android.TessBaseAPI engine;
+        boolean failed;
+        int px(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+        class Guide extends View{
+            Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+            Detection result;
+            int iw=1,ih=1;
+            Map<Integer,String> verified=new HashMap<>();
+            long verifiedAt;
+            Guide(){super(LiveCamera.this);}
+            protected void onDraw(Canvas c){
+                if(result==null)return;
+                float sx=getWidth()/(float)iw,sy=getHeight()/(float)ih;
+                for(int[] b:result.boxes){
+                    if(b[2]<iw*.31f)continue;
+                    boolean hit=false;
+                    if(android.os.SystemClock.elapsedRealtime()-verifiedAt<2000)
+                        for(int center:verified.keySet())if(b[0]>iw*.59f && Math.abs((b[1]+b[3])/2-center)<iw/85)hit=true;
+                    int color=hit?0xff00fa92:0xffffbb32;
+                    RectF box=new RectF(b[0]*sx,b[1]*sy,b[2]*sx,b[3]*sy);
+                    paint.setColor(color);paint.setStyle(Paint.Style.FILL);paint.setAlpha(hit?58:19);
+                    c.drawRoundRect(box,px(3),px(3),paint);
+                    paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(hit?px(2):px(1));
+                    paint.setAlpha(hit?255:205);c.drawRoundRect(box,px(3),px(3),paint);
+                }
+            }
+        }
+        Button key(String label,int fg,int bg){
+            Button button=new Button(this);button.setText(label);button.setTextColor(fg);button.setTextSize(16);
+            GradientDrawable d=new GradientDrawable();d.setColor(bg);d.setCornerRadius(px(27));button.setBackground(d);
+            return button;
+        }
+        protected void onCreate(Bundle b){
+            super.onCreate(b);
+            LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
+            root.setFitsSystemWindows(true);root.setBackgroundColor(NIGHT);
+            hint=new TextView(this);hint.setGravity(Gravity.CENTER);hint.setTextColor(WHITE);hint.setTextSize(15);
+            hint.setText("وجّه الكاميرا نحو قائمة الزيارات");
+            root.addView(hint,-1,px(64));
+            stage=new FrameLayout(this);stage.setBackgroundColor(Color.BLACK);
+            root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
+            frame=new FrameLayout(this);stage.addView(frame,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+            preview=new TextureView(this);frame.addView(preview);preview.setSurfaceTextureListener(this);
+            guide=new Guide();frame.addView(guide);
+            guide.setOnClickListener(v->focus());
+            TextView legend=new TextView(this);legend.setText("ذهبي  •  نص محتمل     أخضر  •  رقم زيارة مقروء");
+            legend.setTextColor(GOLD);legend.setTextSize(13);legend.setGravity(Gravity.CENTER);
+            root.addView(legend,-1,px(40));
+            LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER);
+            Button close=key("رجوع",WHITE,0xff215555);close.setOnClickListener(v->finish());
+            bar.addView(close,px(84),px(50));
+            shutter=key("التقاط",NIGHT,MINT);shutter.setEnabled(false);shutter.setOnClickListener(v->take());
+            LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(px(152),px(58));sp.setMargins(px(16),0,px(16),0);
+            bar.addView(shutter,sp);root.addView(bar,-1,px(88));setContentView(root);
+        }
+        void focus(){
+            if(cam==null||shooting)return;
+            try{cam.cancelAutoFocus();cam.autoFocus((ok,c)->{
+                if(c==cam&&!shooting)try{c.cancelAutoFocus();}catch(RuntimeException ignored){}
+            });}catch(RuntimeException ignored){}
+        }
+        protected void onResume(){super.onResume();active=true;if(preview.isAvailable())open();}
+        protected void onPause(){active=false;release();super.onPause();}
+        protected void onDestroy(){
+            analysis.shutdownNow();
+            reader.execute(()->{if(engine!=null)engine.recycle();});
+            reader.shutdown();super.onDestroy();
+        }
+        public void onSurfaceTextureAvailable(SurfaceTexture s,int w,int h){open();}
+        public void onSurfaceTextureSizeChanged(SurfaceTexture s,int w,int h){}
+        public void onSurfaceTextureUpdated(SurfaceTexture s){}
+        public boolean onSurfaceTextureDestroyed(SurfaceTexture s){release();return true;}
+        void release(){
+            generation++;shutter.setEnabled(false);
+            Camera c=cam;cam=null;
+            if(c!=null){
+                try{c.setPreviewCallbackWithBuffer(null);c.stopPreview();}catch(RuntimeException ignored){}
+                c.release();
+            }
+        }
+        Camera.Size choose(List<Camera.Size> sizes,int target,double ratio){
+            Camera.Size best=null;double score=Double.MAX_VALUE;
+            for(Camera.Size s:sizes){
+                double rank=8*Math.abs((double)s.width/s.height-ratio)+Math.abs(Math.log((double)s.width/target));
+                if(rank<score){best=s;score=rank;}
+            }
+            return best;
+        }
+        void open(){
+            if(cam!=null||!active||!preview.isAvailable())return;
+            try{
+                Camera.CameraInfo info=new Camera.CameraInfo();int id=0;
+                for(;id<Camera.getNumberOfCameras();id++){
+                    Camera.getCameraInfo(id,info);if(info.facing==Camera.CameraInfo.CAMERA_FACING_BACK)break;
+                }
+                cam=Camera.open(id);shooting=false;
+                int rotation=(info.orientation-getWindowManager().getDefaultDisplay().getRotation()*90+360)%360;
+                Camera.Parameters params=cam.getParameters();
+                Camera.Size size=choose(params.getSupportedPreviewSizes(),1600,4d/3);
+                Camera.Size picture=choose(params.getSupportedPictureSizes(),3200,(double)size.width/size.height);
+                params.setPreviewSize(size.width,size.height);params.setPictureSize(picture.width,picture.height);
+                params.setPreviewFormat(ImageFormat.NV21);params.setPictureFormat(ImageFormat.JPEG);
+                params.setJpegQuality(96);params.setRotation(rotation);
+                if(params.getSupportedFocusModes().contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE))
+                    params.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
+                cam.setParameters(params);cam.setDisplayOrientation(rotation);
+                int w=rotation%180==0?size.width:size.height,h=rotation%180==0?size.height:size.width;
+                float fit=Math.min(stage.getWidth()/(float)w,stage.getHeight()/(float)h);
+                frame.setLayoutParams(new FrameLayout.LayoutParams(Math.round(w*fit),Math.round(h*fit),Gravity.CENTER));
+                cam.setPreviewTexture(preview.getSurfaceTexture());
+                int token=++generation;
+                cam.setPreviewCallbackWithBuffer((bytes,c)->{
+                    if(c!=cam||bytes==null||shooting)return;
+                    long now=android.os.SystemClock.elapsedRealtime();
+                    if(!busy && now-last>=155){
+                        busy=true;last=now;
+                        byte[] copy=Arrays.copyOf(bytes,w*h);
+                        analysis.execute(()->{
+                            try{
+                                byte[] gray=Detection.upright(copy,size.width,size.height,rotation);
+                                Detection detected=new Detection(gray,previous,w,h);previous=gray;
+                                runOnUiThread(()->update(token,detected,gray,w,h));
+                            }finally{busy=false;}
+                        });
+                    }
+                    try{c.addCallbackBuffer(bytes);}catch(RuntimeException ignored){}
+                });
+                for(int i=0;i<3;i++)cam.addCallbackBuffer(new byte[size.width*size.height*3/2]);
+                cam.startPreview();shutter.setEnabled(true);
+            }catch(Exception e){release();hint.setText("تعذر فتح الكاميرا. ارجع واختر صورة من الجهاز");}
+        }
+        int movement;
+        void update(int token,Detection d,byte[] gray,int w,int h){
+            if(token!=generation||shooting||!active)return;
+            guide.result=d;guide.iw=w;guide.ih=h;
+            if(d.moving){movement++;guide.verified.clear();}
+            guide.invalidate();
+            int q=d.quality();
+            hint.setText(q==1?"ثبّت الجوال حتى تستقر الإطارات":q==2?"قرّب الكاميرا حتى تتضح الكتابة":q==3?"اضغط على المعاينة لضبط التركيز":"حاذِ القائمة داخل الصورة ثم اضغط التقاط");
+            long now=android.os.SystemClock.elapsedRealtime();
+            if(q!=0||ocrBusy||failed||now-ocrTime<750)return;
+            int epoch=movement;
+            ocrBusy=true;ocrTime=now;
+            reader.execute(()->{
+                try{
+                    if(engine==null){
+                        File dir=prepareModels(this);
+                        engine=new com.googlecode.tesseract.android.TessBaseAPI();
+                        if(!engine.init(dir.getAbsolutePath()+"/","eng"))throw new IOException();
+                    }
+                    Map<Integer,String> hits=new HashMap<>();
+                    int checked=0;
+                    for(int[] box:d.boxes){
+                        int width=box[2]-box[0];
+                        if(box[0]<w*.59 || width<w*.045 || width>w*.115 || box[1]<0 || box[3]>=h)continue;
+                        int margin=Math.max(3,w/180);
+                        String value=digits(readBand(engine,gray,w,h,new int[]{box[1]+margin,box[3]-margin}));
+                        if(value.matches("7[0-9]{6}"))hits.put((box[1]+box[3])/2,value);
+                        if(++checked>=14)break;
+                    }
+                    runOnUiThread(()->{
+                        if(token==generation&&movement==epoch&&!shooting){
+                            guide.verified=hits;guide.verifiedAt=android.os.SystemClock.elapsedRealtime();guide.invalidate();
+                        }
+                    });
+                }catch(Exception|LinkageError|OutOfMemoryError e){failed=true;}
+                finally{ocrBusy=false;}
+            });
+        }
+        void take(){
+            if(cam==null||shooting)return;
+            shooting=true;shutter.setEnabled(false);hint.setText("جارٍ التقاط الصورة…");
+            try{
+                cam.takePicture(null,null,(data,c)->{
+                    if(c!=cam)return;
+                    try(FileOutputStream file=new FileOutputStream(new File(getCacheDir(),"visit.jpg"))){
+                        file.write(data);setResult(RESULT_OK);
+                    }catch(Exception e){setResult(RESULT_CANCELED);}
+                    finish();
+                });
+            }catch(RuntimeException e){release();open();}
         }
     }
     LinearLayout draftArea;
@@ -431,21 +687,25 @@ public class MainActivity extends Activity {
     TextView note;
     View cameraButton,confirm;
     File photo(){return new File(getCacheDir(),"visit.jpg");}
-    Uri output(){return Uri.parse("content://"+getPackageName()+".capture/visit.jpg");}
     void capture(){
         if(reading)return;
+        if(checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA},73);return;
+        }
         photo().delete();
-        Intent intent=new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
-        intent.putExtra(android.provider.MediaStore.EXTRA_OUTPUT,output());
-        intent.setClipData(ClipData.newRawUri("visit",output()));
-        intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        try{startActivityForResult(intent,71);}
-        catch(RuntimeException e){note.setText("تعذّر فتح الكاميرا. يمكنك تعبئة الصف يدويًا.");}
+        startActivityForResult(new Intent(this,LiveCamera.class),71);
+    }
+    public void onRequestPermissionsResult(int request,String[] names,int[] grants){
+        super.onRequestPermissionsResult(request,names,grants);
+        if(request==73 && screen==7){
+            if(grants.length>0 && grants[0]==0)capture();
+            else note.setText("اسمح باستخدام الكاميرا من الإعدادات أو اختر صورة من الجهاز");
+        }
     }
     protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
         if(code!=71 && code!=72)return;
-        if(code==71)revokeUriPermission(output(),3);
+
         if(result!=RESULT_OK || screen!=7){photo().delete();return;}
         Uri picked=code==72&&data!=null?data.getData():null;
         reading=true;setBusy(true);
@@ -476,19 +736,23 @@ public class MainActivity extends Activity {
         cameraButton.setEnabled(!busy);confirm.setEnabled(!busy);
         for(EditText[] fields:inputs)for(EditText cell:fields)cell.setEnabled(!busy);
     }
-    ArrayList<String[]> recognize() throws IOException{
-        File base=new File(getFilesDir(),"ocr4"),dir=new File(base,"tessdata");dir.mkdirs();
+    static synchronized File prepareModels(android.content.Context context) throws IOException{
+        File base=new File(context.getFilesDir(),"ocr4"),dir=new File(base,"tessdata");dir.mkdirs();
         for(String lang:new String[]{"ara","eng"}){
             File model=new File(dir,lang+".traineddata");
             if(!model.exists()){
                 File temp=new File(dir,lang+".tmp");
-                try(InputStream in=getAssets().open(model.getName());FileOutputStream out=new FileOutputStream(temp)){
+                try(InputStream in=context.getAssets().open(model.getName());FileOutputStream out=new FileOutputStream(temp)){
                     byte[] bytes=new byte[32768];int n;
                     while((n=in.read(bytes))!=-1)out.write(bytes,0,n);
                 }
                 if(!temp.renameTo(model))throw new IOException();
             }
         }
+        return base;
+    }
+    ArrayList<String[]> recognize() throws IOException{
+        File base=prepareModels(this);
         String path=photo().getAbsolutePath();
         BitmapFactory.Options opts=new BitmapFactory.Options();
         opts.inJustDecodeBounds=true;BitmapFactory.decodeFile(path,opts);
@@ -553,7 +817,7 @@ public class MainActivity extends Activity {
             return out;
         }
     }
-    String readBand(com.googlecode.tesseract.android.TessBaseAPI api,byte[] p,int w,int h,int[] line){
+    static String readBand(com.googlecode.tesseract.android.TessBaseAPI api,byte[] p,int w,int h,int[] line){
         int[] b=Bands.bounds(p,w,h,line);
         byte[] gray=Bands.crop(p,w,b);
         int[] rgb=new int[gray.length];
