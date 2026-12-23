@@ -1002,6 +1002,12 @@ public class MainActivity extends Activity {
         }
         return result;
     }
+    static int scoreText(String raw,int confidence){
+        String[] fields=fieldsFrom(raw);
+        int points=0;
+        for(String field:fields)if(!field.isEmpty())points+=35;
+        return points+confidence+Math.min(20,raw.trim().length()/4);
+    }
     void readScreen(Bitmap bitmap,File base,String[] result)throws IOException{
         com.googlecode.tesseract.android.TessBaseAPI api=new com.googlecode.tesseract.android.TessBaseAPI();
         try{
@@ -1027,7 +1033,19 @@ public class MainActivity extends Activity {
                     api.setImage(adjusted);api.setPageSegMode(6);
                     String value=api.getUTF8Text();
                     if(value==null||value.trim().length()<3){api.setPageSegMode(11);value=api.getUTF8Text();}
-                    result[n]=value==null?"":value.trim();
+                    String best=value==null?"":value.trim();
+                    int score=scoreText(best,api.meanConfidence());
+                    for(int target:new int[]{1440,900}){
+                        Bitmap alt=Bitmap.createScaledBitmap(adjusted,target,Math.max(1,height*target/width),true);
+                        try{
+                            api.setImage(alt);api.setPageSegMode(6);
+                            String trial=api.getUTF8Text();
+                            if(trial==null||trial.trim().isEmpty())continue;
+                            int rank=scoreText(trial,api.meanConfidence());
+                            if(rank>score){best=trial.trim();score=rank;}
+                        }finally{if(alt!=adjusted)alt.recycle();}
+                    }
+                    result[n]=best;
                 }finally{adjusted.recycle();}
             }
         }finally{api.recycle();}
