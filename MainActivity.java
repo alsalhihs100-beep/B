@@ -16,10 +16,10 @@ import java.util.*;
 import org.json.*;
 
 public class MainActivity extends Activity {
-    static final int GREEN=0xff006957, INK=0xff123835, MINT=0xffc3ff97, WHITE=0xffffffff;
+    static final int GREEN=0xff006957, INK=0xff123835, MINT=0xffffdb91, WHITE=0xffffffff;
     final String[] periods={"زيارات اليوم","زيارات الأسبوع","زيارات الشهر"};
     int screen;
-    int libraryOrigin=2;
+    int libraryOrigin=2,scanOrigin=1;
     LinearLayout body;
     View menu;
 
@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
     }
     Button action(String label,int bg,int fg,View.OnClickListener click){
         Button b=new Button(this);
-        b.setText(label); b.setTextSize(18); b.setTextColor(fg);
+        b.setText(label); b.setTypeface(Typeface.DEFAULT_BOLD);b.setTextSize(17);b.setMinHeight(dp(48));b.setElevation(dp(2)); b.setTextColor(fg);
         b.setBackground(panel(bg,20)); b.setOnClickListener(click);
         b.setPadding(dp(8),0,dp(8),0);
         return b;
@@ -77,7 +77,7 @@ public class MainActivity extends Activity {
     int choice;
     EditText[] fields=new EditText[3];
     Spinner program;
-    static final int NIGHT=0xff062f32, PALE=0xffedf5f1, GOLD=0xffffdc96;
+    static final int NIGHT=0xff032e33, PALE=0xffeef3f2, GOLD=0xffffdc96;
 
     class Landscape extends View {
         boolean full;
@@ -85,36 +85,38 @@ public class MainActivity extends Activity {
         protected void onDraw(Canvas c){
             float w=getWidth(),h=getHeight();
             Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setShader(new LinearGradient(0,0,w,h,NIGHT,0xff05786a,Shader.TileMode.CLAMP));
-            c.drawRect(0,0,w,h,p);p.setShader(null);
-            Random rand=new Random(42);
-            for(int i=0;i<(full?90:30);i++){
-                p.setColor(i%4==0?0x93ffdfa3:0x55ffffff);
-                c.drawCircle(rand.nextFloat()*w,rand.nextFloat()*h*.75f,dp(1)*(.4f+rand.nextFloat()),p);
-            }
-            float x=w*(full?.5f:.31f),y=h*(full?.34f:.52f);
-            float r=full?Math.min(w*.14f,h*.115f):dp(17);
+            p.setShader(new LinearGradient(0,0,w,h,new int[]{0xff031f2c,0xff06483f,0xff087d66},null,Shader.TileMode.CLAMP));
+            c.drawPaint(p);p.setShader(null);
+            float x=w*(full?.5f:.25f),y=h*(full?.39f:.94f),r=Math.min(w*.145f,h*.11f);
+            p.setShader(new RadialGradient(x,y,w*.65f,0x5559ffa9,0x0059ffa9,Shader.TileMode.CLAMP));
+            c.drawPaint(p);p.setShader(null);
             p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1));
-            for(int i=1;i<12;i++){
-                p.setColor(Color.argb(65-i*5,213,254,217));
-                c.drawCircle(x,y,r*(1.1f+i*.45f),p);
+            for(int i=0;i<22;i++){
+                p.setColor(Color.argb(75-i*3,167,247,218));
+                float a=r*1.6f+i*w*.042f;
+                c.drawOval(new RectF(x-a,y-a*.86f,x+a,y+a*.86f),p);
             }
             p.setStyle(Paint.Style.FILL);
-            p.setColor(GOLD); c.drawCircle(x,y,r,p);
-            if(full){
-                p.setColor(NIGHT);p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(r*.11f);p.setStrokeCap(Paint.Cap.ROUND);
-                Path mark=new Path();mark.moveTo(x-.44f*r,y);mark.lineTo(x-.1f*r,y+.31f*r);
-                mark.lineTo(x+.46f*r,y-.35f*r);c.drawPath(mark,p);
-                p.setStyle(Paint.Style.FILL);
+            Random rng=new Random(75);
+            for(int i=0;i<(full?65:14);i++){
+                float u=rng.nextFloat()*w,v=rng.nextFloat()*h;
+                p.setColor(i%4==0?GOLD:0x70ffffff);
+                c.drawCircle(u,v,dp(1)*(.5f+rng.nextFloat()),p);
             }
-            int[] layers={0xff359a83,0xff137965,0xff075753,0xff063d40};
-            for(int i=0;i<4;i++){
-                float base=h*(.62f+i*.09f);
-                Path curve=new Path();curve.moveTo(0,h);curve.lineTo(0,base);
-                float amplitude=h*(i%2==0?.17f:-.17f);
-                curve.cubicTo(.33f*w,base-amplitude,.62f*w,base+amplitude,w,base-.05f*h);
-                curve.lineTo(w,h);curve.close();p.setColor(layers[i]);c.drawPath(curve,p);
+            if(!full)return;
+            p.setColor(GOLD);
+            Path pin=new Path();pin.moveTo(x,y+r*1.4f);
+            pin.cubicTo(x-r*2,y-r*.3f,x-r*.84f,y-r*1.15f,x,y-r*1.15f);
+            pin.cubicTo(x+r*.84f,y-r*1.15f,x+r*2,y-r*.3f,x,y+r*1.4f);
+            c.drawPath(pin,p);
+            p.setColor(NIGHT);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(r*.13f);p.setStrokeCap(Paint.Cap.ROUND);
+            Path check=new Path();check.moveTo(x-r*.44f,y-r*.14f);check.lineTo(x-r*.12f,y+r*.15f);check.lineTo(x+r*.43f,y-r*.45f);c.drawPath(check,p);
+            p.setStyle(Paint.Style.FILL);
+            for(int i=0;i<3;i++){
+                float a=h*(.68f+i*.08f);
+                Path wave=new Path();wave.moveTo(0,a);wave.cubicTo(w*.4f,a-h*.16f,w*.62f,a+h*.12f,w,a-h*.05f);
+                wave.lineTo(w,h);wave.lineTo(0,h);wave.close();
+                p.setColor(new int[]{0x8046b89a,0xff056157,0xff043638}[i]);c.drawPath(wave,p);
             }
         }
     }
@@ -154,6 +156,7 @@ public class MainActivity extends Activity {
         remember();
         View focus=getCurrentFocus();
         if(focus!=null)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);
+        if(page==7 && (screen==1||screen==2))scanOrigin=screen;
         boolean expanding=screen==1 && page==2;
         if(page==3 && (screen==1 || screen==2))libraryOrigin=screen;
         screen=page; menu=null;
@@ -163,8 +166,8 @@ public class MainActivity extends Activity {
         if(page==0){
             root.addView(new Landscape(true));
             Button enter=action("دخول",GOLD,NIGHT,v->show(2));
-            FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(218),dp(62),Gravity.CENTER_HORIZONTAL|Gravity.BOTTOM);
-            pos.bottomMargin=dp(78);root.addView(enter,pos);
+            FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(256),dp(66),Gravity.CENTER_HORIZONTAL|Gravity.BOTTOM);
+            pos.bottomMargin=dp(68);root.addView(enter,pos);
             enter.setTranslationY(dp(12));enter.setAlpha(0);
             enter.animate().translationY(0).alpha(1).setDuration(350).start();
             return;
@@ -182,7 +185,7 @@ public class MainActivity extends Activity {
         TextView title=text(page==7?"زياراتي":page==2?"زيارة جديدة":page==3?"مكتبتي":periods[page-4],26,WHITE);
         title.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
         FrameLayout.LayoutParams t=new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL);
-        t.rightMargin=dp(25);t.leftMargin=dp(95);t.bottomMargin=dp(20);
+        t.rightMargin=dp(25);t.leftMargin=dp(95);t.bottomMargin=dp(45);
         header.addView(title,t);
         View control;
         if(page==2){
@@ -198,9 +201,12 @@ public class MainActivity extends Activity {
         control.setBackground(panel(0x28ffffff,18));
         FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(dp(page==2?50:72),dp(50),Gravity.LEFT|Gravity.CENTER_VERTICAL);
         cp.leftMargin=dp(18);cp.bottomMargin=dp(20);header.addView(control,cp);
-        add(header,152,0);
+        TextView date=text(new java.text.SimpleDateFormat("EEEE، d MMMM",new Locale("ar")).format(new Date()),14,GOLD);
+        FrameLayout.LayoutParams datePos=new FrameLayout.LayoutParams(-2,-2,Gravity.RIGHT|Gravity.BOTTOM);
+        datePos.rightMargin=dp(26);datePos.bottomMargin=dp(42);header.addView(date,datePos);
+        add(header,174,0);
         LinearLayout sheet=new LinearLayout(this);sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(panel(WHITE,26));sheet.setPadding(dp(19),dp(16),dp(19),dp(22));
+        sheet.setElevation(dp(4));sheet.setBackground(panel(WHITE,30));sheet.setPadding(dp(15),dp(20),dp(15),dp(24));
         LinearLayout.LayoutParams layout=new LinearLayout.LayoutParams(-1,-2);
         layout.setMargins(dp(15),-dp(30),dp(15),0);
         body.addView(sheet,layout);body=sheet;
@@ -216,6 +222,7 @@ public class MainActivity extends Activity {
                 tile.setGravity(Gravity.CENTER_VERTICAL);tile.setPadding(dp(18),0,dp(18),0);
                 tile.addView(new Symbol(i),dp(48),dp(52));
                 tile.addView(text(periods[i],18,INK),new LinearLayout.LayoutParams(0,-2,1));
+                TextView badge=text(String.valueOf(total(i)),22,INK);tile.addView(badge);
                 tile.setOnClickListener(v->show(n+4));add(tile,106,12);
             }
         }else if(page==7)scanTable();else list(page-4);
@@ -236,7 +243,7 @@ public class MainActivity extends Activity {
         LinearLayout visits=new LinearLayout(this);
         visits.setOrientation(LinearLayout.VERTICAL);
         visits.setGravity(Gravity.CENTER);
-        visits.setBackground(panel(WHITE,30));
+        visits.setBackground(panel(WHITE,32));visits.setElevation(dp(5));
         visits.setContentDescription("زياراتي");
         visits.setFocusable(true);
         Symbol calendar=new Symbol(2);
@@ -245,8 +252,8 @@ public class MainActivity extends Activity {
         TextView caption=text("زياراتي",23,INK);
         caption.setPadding(0,dp(8),0,0);visits.addView(caption);
         visits.setOnClickListener(v->show(7));
-        FrameLayout.LayoutParams card=new FrameLayout.LayoutParams(dp(196),dp(182),Gravity.CENTER);
-        card.bottomMargin=dp(34);home.addView(visits,card);
+        FrameLayout.LayoutParams card=new FrameLayout.LayoutParams(dp(252),dp(217),Gravity.CENTER);
+        card.bottomMargin=dp(52);home.addView(visits,card);
         Button plus=action("+",GREEN,WHITE,v->show(2));
         plus.setContentDescription("فتح نموذج إضافة زيارة");
         plus.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,42);
@@ -255,6 +262,9 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(dp(78),dp(78),Gravity.BOTTOM|Gravity.LEFT);
         position.leftMargin=dp(22);position.bottomMargin=dp(24);
         home.addView(plus,position);
+        Button library=action("مكتبتي",NIGHT,WHITE,v->show(3));
+        FrameLayout.LayoutParams lib=new FrameLayout.LayoutParams(dp(152),dp(58),Gravity.BOTTOM|Gravity.RIGHT);
+        lib.rightMargin=dp(22);lib.bottomMargin=dp(34);home.addView(library,lib);
         plus.setScaleX(.45f);plus.setScaleY(.45f);
         plus.animate().scaleX(1).scaleY(1).setDuration(200).start();
     }
@@ -320,7 +330,8 @@ public class MainActivity extends Activity {
         add(pick,54,5);
         Button submit=action("حفظ الزيارة",GREEN,WHITE,v->save());
         GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff086258,0xff008568});
-        bg.setCornerRadius(dp(17));submit.setBackground(bg);add(submit,58,22);
+        bg.setCornerRadius(dp(17));submit.setBackground(bg);add(submit,60,22);
+        add(action("زياراتي   •   تصوير واستيراد",PALE,GREEN,v->show(7)),54,12);
     }
     JSONArray rows() throws JSONException{
         return new JSONArray(getSharedPreferences("visits",0).getString("rows","[]"));
@@ -344,6 +355,14 @@ public class MainActivity extends Activity {
         }catch(JSONException ignored){}
         Toast.makeText(this,"تعذّر حفظ الزيارة",Toast.LENGTH_LONG).show();
     }
+    int total(int period){
+        Calendar c=Calendar.getInstance();
+        c.set(Calendar.HOUR_OF_DAY,0);c.set(Calendar.MINUTE,0);c.set(Calendar.SECOND,0);c.set(Calendar.MILLISECOND,0);
+        if(period==1)c.add(Calendar.DATE,1-c.get(Calendar.DAY_OF_WEEK));
+        if(period==2)c.set(Calendar.DATE,1);
+        int n=0;try{JSONArray all=rows();for(int i=0;i<all.length();i++)if(all.getJSONObject(i).getLong("time")>=c.getTimeInMillis())n++;}catch(JSONException ignored){}
+        return n;
+    }
     void list(int period){
         Calendar start=Calendar.getInstance();
         start.set(Calendar.HOUR_OF_DAY,0);start.set(Calendar.MINUTE,0);
@@ -358,7 +377,7 @@ public class MainActivity extends Activity {
                 if(time<start.getTimeInMillis()||time>System.currentTimeMillis())continue;
                 String s=r.optString("person");
                 for(String k:new String[]{"city","phone","num","program"})
-                    if(!r.optString(k).isEmpty())s+="\n"+(k.equals("num")?"رقم الزيارة ":"")+r.optString(k);
+                    if(!r.optString(k).isEmpty())s+="\n"+(k.equals("num")?"رقم الزيارة  ":k.equals("city")?"المدينة  ":k.equals("phone")?"الجوال  ":"البرنامج  ")+r.optString(k);
                 s+="\n"+java.text.DateFormat.getDateTimeInstance().format(new Date(time));
                 if(!sorted.containsKey(time))sorted.put(time,new ArrayList<String>());
                 sorted.get(time).add(s);count++;
@@ -545,7 +564,7 @@ public class MainActivity extends Activity {
             super.onCreate(b);laptop=getIntent().getBooleanExtra("laptop",true);
             LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
             root.setFitsSystemWindows(true);root.setBackgroundColor(NIGHT);
-            hint=new TextView(this);hint.setGravity(Gravity.CENTER);hint.setTextColor(WHITE);hint.setTextSize(15);
+            hint=new TextView(this);hint.setGravity(Gravity.CENTER);hint.setTextColor(WHITE);hint.setTextSize(16);
             hint.setText("وجّه الكاميرا نحو قائمة الزيارات");
             root.addView(hint,-1,px(64));
             stage=new FrameLayout(this);stage.setBackgroundColor(Color.BLACK);
@@ -560,8 +579,8 @@ public class MainActivity extends Activity {
             LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER);
             Button close=key("رجوع",WHITE,0xff215555);close.setOnClickListener(v->finish());
             bar.addView(close,px(84),px(50));
-            shutter=key("التقاط",NIGHT,MINT);shutter.setEnabled(false);shutter.setOnClickListener(v->take());
-            LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(px(152),px(58));sp.setMargins(px(16),0,px(16),0);
+            shutter=key("◉   التقاط",NIGHT,GOLD);shutter.setEnabled(false);shutter.setOnClickListener(v->take());
+            LinearLayout.LayoutParams sp=new LinearLayout.LayoutParams(px(166),px(64));sp.setMargins(px(16),0,px(16),0);
             bar.addView(shutter,sp);root.addView(bar,-1,px(88));setContentView(root);
         }
         void focus(){
@@ -1061,10 +1080,10 @@ public class MainActivity extends Activity {
                 c.drawLines(new float[]{-dp(10),-dp(11),-dp(7),-dp(16),-dp(7),-dp(16),dp(7),-dp(16),dp(7),-dp(16),dp(10),-dp(11)},p);
             }
         };
-        cameraButton.setBackground(panel(GREEN,24));
+        cameraButton.setElevation(dp(3));cameraButton.setBackground(panel(NIGHT,24));
         cameraButton.setContentDescription("تصوير بيانات زيارة");
         cameraButton.setOnClickListener(v->capture());
-        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(76),dp(72));
+        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,dp(72));
         cp.gravity=Gravity.CENTER_HORIZONTAL;body.addView(cameraButton,cp);
         mode=new CheckBox(this);mode.setText("وضع اللابتوب • أعلى وأسفل");mode.setTextColor(INK);
         mode.setChecked(laptop);add(mode,50,6);
@@ -1086,16 +1105,11 @@ public class MainActivity extends Activity {
             JSONArray saved=rows();
             if(saved.length()>0){
                 add(text("الزيارات المحفوظة",16,INK),-1,22);
-                LinearLayout table=grid(body);
+
                 for(int j=saved.length()-1;j>=0;j--){
                     JSONObject r=saved.getJSONObject(j);
                     String[] values={r.optString("person"),r.optString("city"),r.optString("num"),r.optString("phone")};
-                    LinearLayout row=line();row.setBackground(panel(j%2==0?PALE:WHITE,8));
-                    for(int i=0;i<4;i++){
-                        TextView v=text(values[i].isEmpty()?"—":values[i],14,INK);
-                        v.setPadding(2,dp(12),2,dp(12));cell(row,v,i);
-                    }
-                    table.addView(row);
+                    pairs(recordCard(body,0),values,null);
                 }
             }
         }catch(JSONException e){note.setText("تعذّر عرض السجل");}
@@ -1105,37 +1119,46 @@ public class MainActivity extends Activity {
         row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);return row;
     }
     final String[] titles={"الاسم","المدينة","رقم الزيارة","رقم الجوال"};
-    void cell(LinearLayout row,View v,int i){
-        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(dp(new int[]{144,96,104,130}[i]),-2);
-        params.setMargins(2,0,2,0);row.addView(v,params);
+    LinearLayout recordCard(LinearLayout parent,int number){
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable bg=panel(0xfff4f8f7,20);bg.setStroke(dp(1),0xffdfece6);
+        card.setBackground(bg);card.setPadding(dp(11),dp(12),dp(11),dp(14));
+        LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(-1,-2);space.topMargin=dp(12);
+        parent.addView(card,space);
+        if(number>0){
+            TextView tag=text("زيارة  "+number,14,GREEN);tag.setGravity(Gravity.RIGHT);card.addView(tag);
+        }
+        return card;
     }
-    LinearLayout grid(LinearLayout parent){
-        HorizontalScrollView scroll=new HorizontalScrollView(this);
-        scroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        scroll.setScrollbarFadingEnabled(false);
-        LinearLayout grid=new LinearLayout(this);grid.setOrientation(LinearLayout.VERTICAL);
-        scroll.addView(grid);parent.addView(scroll,-1,-2);
-        LinearLayout header=line();header.setBackground(panel(NIGHT,10));
-        for(int i=0;i<4;i++)cell(header,text(titles[i],14,WHITE),i);
-        grid.addView(header,-1,dp(44));return grid;
+    void pairs(LinearLayout card,String[] values,EditText[] cells){
+        boolean edit=cells!=null;
+        boolean compact=getResources().getConfiguration().screenWidthDp<355||getResources().getConfiguration().fontScale>1.18f;
+        LinearLayout line=null;
+        for(int i=0;i<4;i++){
+            if(i%2==0||compact){line=line();card.addView(line,-1,-2);}
+            LinearLayout group=new LinearLayout(this);group.setOrientation(LinearLayout.VERTICAL);
+            group.setPadding(dp(3),dp(8),dp(3),dp(2));
+            TextView name=text(titles[i]+(edit&&i==0?" *":""),13,0xff42655f);
+            name.setGravity(Gravity.RIGHT);group.addView(name);
+            if(edit){
+                EditText f=new EditText(this);cells[i]=f;f.setTextSize(15);f.setTextColor(INK);
+                f.setContentDescription(titles[i]);f.setGravity(Gravity.CENTER_VERTICAL|Gravity.RIGHT);
+                if(i>=2){f.setInputType(InputType.TYPE_CLASS_NUMBER);f.setTextDirection(View.TEXT_DIRECTION_LTR);}
+                f.setText(values[i]);f.setBackground(panel(WHITE,12));f.setMinHeight(dp(52));f.setPadding(dp(7),dp(6),dp(7),dp(6));group.addView(f);
+            }else{
+                TextView value=text(values[i].isEmpty()?"—":values[i],16,INK);value.setGravity(Gravity.RIGHT);
+                value.setTextIsSelectable(true);group.addView(value);
+            }
+            line.addView(group,new LinearLayout.LayoutParams(0,-2,1));
+        }
     }
     void renderDraft(){
         draftArea.removeAllViews();inputs.clear();
         if(drafts.isEmpty())drafts.add(new String[]{"","","",""});
-        LinearLayout table=grid(draftArea);
         for(String[] data:drafts){
-            LinearLayout row=line();EditText[] fields=new EditText[4];
-            for(int i=0;i<4;i++){
-                EditText f=new EditText(this);fields[i]=f;
-                f.setContentDescription(titles[i]);f.setTextSize(15);f.setTextColor(INK);
-                f.setHint(i==0?"الاسم *":"—");f.setGravity(Gravity.CENTER);
-                if(i>=2)f.setInputType(InputType.TYPE_CLASS_NUMBER);
-                f.setText(data[i]);f.setBackground(fieldBox(false));f.setMinHeight(dp(64));
-                f.setPadding(4,10,4,10);cell(row,f,i);
-            }
-            inputs.add(fields);table.addView(row);
+            EditText[] cells=new EditText[4];inputs.add(cells);
+            pairs(recordCard(draftArea,inputs.size()),data,cells);
         }
-        draftArea.addView(text("اسحب الجدول أفقيًا لمراجعة جميع الخانات",12,GREEN));
     }
     void saveScan(){
         remember();
@@ -1163,7 +1186,7 @@ public class MainActivity extends Activity {
         note.setText("تعذّر حفظ الزيارات");
     }
     public void onBackPressed(){
-        if(screen==7){if(!reading)show(1);return;}
+        if(screen==7){if(!reading)show(scanOrigin);return;}
         if(menu!=null&&menu.getVisibility()==View.VISIBLE)menu.setVisibility(View.GONE);
         else if(screen==0)super.onBackPressed();
         else if(screen==2)minimizeForm();
