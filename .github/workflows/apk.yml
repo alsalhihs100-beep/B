@@ -29,7 +29,7 @@ jobs:
           sed 's/package="sa.mosaedi.visits"/package="sa.mosaedi.visits.preview"/;s/android:name=".MainActivity"/android:name="sa.mosaedi.visits.MainActivity"/;s/مساعدي/مساعدي تجريبي/' AndroidManifest.xml > build/AndroidManifest.xml
           aapt2 compile --dir res -o build/res.zip
           aapt2 link -I "$jarpath" --manifest build/AndroidManifest.xml -o build/base.apk build/res.zip
-          javac -source 8 -target 8 -bootclasspath "$jarpath" -d build/classes MainActivity.java
+          javac --release 8 -classpath "$jarpath" -d build/classes MainActivity.java
           d8 --min-api 26 --lib "$jarpath" --output build/dex build/classes/sa/mosaedi/visits/*.class
           zip -qj build/base.apk build/dex/classes.dex
           zipalign -f 4 build/base.apk build/aligned.apk
