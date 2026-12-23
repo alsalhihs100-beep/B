@@ -119,7 +119,10 @@ public class MainActivity extends Activity {
             choice=saved.getInt("choice");
             libraryOrigin=saved.getInt("origin",2);
         }
-        show(saved==null?0:saved.getInt("screen"));
+        Intent incoming=getIntent();
+        if(saved==null&&Intent.ACTION_SEND.equals(incoming.getAction())&&incoming.getType()!=null&&incoming.getType().startsWith("video/")){
+            show(7);importMedia((Uri)incoming.getParcelableExtra(Intent.EXTRA_STREAM),true);
+        }else show(saved==null?0:saved.getInt("screen"));
     }
     protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state); remember();
@@ -673,6 +676,10 @@ public class MainActivity extends Activity {
     }
     protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        if(code==74||code==75){
+            if(result==RESULT_OK&&data!=null)importMedia(data.getData(),code==74);
+            return;
+        }
         if(code!=71 && code!=72)return;
 
         if(result!=RESULT_OK || screen!=7){photo().delete();return;}
@@ -832,7 +839,8 @@ public class MainActivity extends Activity {
         s=s.replaceAll("[^ء-ي ]"," ").replaceAll(" +"," ").trim();
         return s.length()<2 || s.length()>64?"":s;
     }
-    ArrayList<String[]> extract(Bitmap original,File base) throws IOException{
+    ArrayList<String[]> extract(Bitmap original,File base) throws IOException{return extract(original,base,false);}
+    ArrayList<String[]> extract(Bitmap original,File base,boolean video) throws IOException{
         ArrayList<String[]> result=new ArrayList<>();
         int w=1152,h=Math.max(1,Math.min(3600,Math.round(original.getHeight()*1152f/original.getWidth())));
         Bitmap bmp=Bitmap.createScaledBitmap(original,w,h,true);
@@ -844,7 +852,12 @@ public class MainActivity extends Activity {
             }
         }
         if(bmp!=original)bmp.recycle();
+        if(video){
+            int dx=offset(p,w,h);
+            if(dx!=0)for(int y=0;y<h;y++)System.arraycopy(p,y*w+Math.max(0,dx),p,y*w+Math.max(0,-dx),w-Math.abs(dx));
+        }
         ArrayList<int[]> lines=Bands.find(p,w,h);
+        if(video&&(lines.size()<4||lines.size()>85))return result;
         com.googlecode.tesseract.android.TessBaseAPI api=new com.googlecode.tesseract.android.TessBaseAPI();
         try{
             String dir=base.getAbsolutePath()+"/";
@@ -866,7 +879,7 @@ public class MainActivity extends Activity {
                 result.add(new String[]{name,cleanArabic(cityText,true),id,mobile});
                 seen.add(id);
             }
-            if(result.isEmpty()){
+            if(!video&&result.isEmpty()){
                 api.setImage(original);api.setPageSegMode(6);
                 String first=api.getUTF8Text();
                 if(first==null || first.contains("تخزين") || first.contains("الأهمية"))return result;
@@ -986,9 +999,105 @@ public class MainActivity extends Activity {
             }
         }finally{api.recycle();}
     }
+    void importMedia(Uri uri,boolean video){
+        if(uri==null||reading||screen!=7)return;
+        reading=true;setBusy(true);note.setText("جارٍ الاستيراد…");
+        new Thread(()->{
+            ArrayList<String[]> loaded=new ArrayList<>();
+            try{
+                if(!"content".equals(uri.getScheme()))throw new IOException();
+                if(video)loaded.addAll(videoRows(uri));
+                else try(BufferedReader reader=new BufferedReader(new InputStreamReader(getContentResolver().openInputStream(uri),"UTF-8"))){
+                    String s;
+                    while(loaded.size()<300&&(s=reader.readLine())!=null){
+                        String[] v=s.split(",",-1);
+                        if(v.length==4 && s.length()<300 && v[2].matches("7[0-9]{6}"))loaded.add(v);
+                    }
+                }
+            }catch(Exception|LinkageError|OutOfMemoryError ignored){}
+            runOnUiThread(()->{
+                reading=false;
+                if(isDestroyed()||isFinishing()||screen!=7)return;
+                setBusy(false);
+                if(loaded.isEmpty()){note.setText("لم تتضح أرقام الزيارات");return;}
+                remember();
+                Set<String> ids=new HashSet<>();
+                for(String[] v:drafts)ids.add(v[2]);
+                for(String[] v:loaded)if(ids.add(v[2]))drafts.add(v);
+                renderDraft();note.setText("للمراجعة  •  "+drafts.size());
+            });
+        }).start();
+    }
+    static int offset(byte[] p,int w,int h){
+        int[] votes=new int[w];
+        for(int y=4;y<h-4;y++){
+            int end=0,last=0,start=0,count=0;
+            for(int x=w/2;x<w-w/90;x++){
+                int k=y*w+x,d=w/90;
+                if((p[k-d]&255)-(p[k]&255)<18||(p[k+d]&255)-(p[k]&255)<18)continue;
+                if(x-last>w/48){start=x;count=0;}
+                last=x;count++;
+                if(count>=10&&x-start>w/19&&x-start<w/4)end=x;
+            }
+            if(end>w*65/100)for(int x=Math.max(0,end-14);x<Math.min(w,end+15);x++)votes[x]++;
+        }
+        int best=w*88/100;
+        for(int i=w*65/100;i<w;i++)if(votes[i]>votes[best])best=i;
+        return votes[best]<20?0:best-w*88/100;
+    }
+    ArrayList<String[]> videoRows(Uri uri)throws Exception{
+        android.media.MediaMetadataRetriever media=new android.media.MediaMetadataRetriever();
+        LinkedHashMap<String,String[]> unique=new LinkedHashMap<>();
+        Map<String,Integer> votes=new HashMap<>();
+        File base=prepareModels(this);
+        try{
+            media.setDataSource(this,uri);
+            long ms=Long.parseLong(media.extractMetadata(9));
+            int count=(int)Math.min(48,Math.max(2,ms/375+2));
+            for(int i=0;i<count&&!isDestroyed()&&!isFinishing();i++){
+                final int n=i+1;runOnUiThread(()->note.setText("قراءة الفيديو  "+n+" / "+count));
+                Bitmap frame=media.getFrameAtTime(Math.max(0,ms-80)*1000L*i/(count-1),android.media.MediaMetadataRetriever.OPTION_CLOSEST);
+                if(frame==null)continue;
+                try{
+                    String angle=media.extractMetadata(24);
+                    if(frame.getWidth()>frame.getHeight()&&("90".equals(angle)||"270".equals(angle))&&Integer.parseInt(media.extractMetadata(18))>Integer.parseInt(media.extractMetadata(19))){
+                        Matrix rotate=new Matrix();rotate.postRotate(Integer.parseInt(angle));
+                        Bitmap turned=Bitmap.createBitmap(frame,0,0,frame.getWidth(),frame.getHeight(),rotate,true);
+                        frame.recycle();frame=turned;
+                    }
+                    for(String[] v:extract(frame,base,true)){
+                        if(!v[2].matches("7[0-9]{6}"))continue;
+                        votes.put(v[2],votes.getOrDefault(v[2],0)+1);
+                        String[] prev=unique.get(v[2]);
+                        if(prev==null)unique.put(v[2],v);
+                        else for(int f=0;f<4;f++)if(prev[f].isEmpty())prev[f]=v[f];
+                    }
+                }catch(RuntimeException ignored){}finally{frame.recycle();}
+            }
+        }finally{media.release();}
+        ArrayList<String[]> selected=new ArrayList<>();
+        for(String[] row:unique.values()){
+            boolean conflict=false;
+            for(String[] other:unique.values()){
+                if(other==row||votes.get(other[2])<=votes.get(row[2]))continue;
+                int difference=0;
+                for(int k=0;k<7;k++)if(row[2].charAt(k)!=other[2].charAt(k))difference++;
+                if(difference==1 && !row[3].isEmpty() && row[3].equals(other[3]) && votes.get(row[2])==1){
+                    conflict=true;break;
+                }
+            }
+            if(!conflict)selected.add(row);
+        }
+        return selected;
+    }
     void pickSource(boolean lens){
         if(reading)return;
-        new android.app.AlertDialog.Builder(this).setItems(new String[]{"قائمة زيارات","شاشة لابتوب"},(dialog,index)->{
+        new android.app.AlertDialog.Builder(this).setItems(lens?new String[]{"قائمة زيارات","شاشة لابتوب"}:new String[]{"صورة قائمة","صورة لابتوب","فيديو","ملف CSV"},(dialog,index)->{
+            if(index>=2){
+                try{startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(index==2?"video/*":"*/*"),index==2?74:75);}
+                catch(RuntimeException e){note.setText("تعذّر فتح الملفات");}
+                return;
+            }
             laptop=index==1;
             if(lens)capture();
             else try{startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"),72);}
@@ -1034,7 +1143,7 @@ public class MainActivity extends Activity {
         bar.addView(plus,new LinearLayout.LayoutParams(0,dp(60),1));
         cameraButton=glyph(0,"تصوير",WHITE,v->pickSource(true));
         cameraButton.setBackground(panel(GREEN,26));bar.addView(cameraButton,dp(88),dp(58));
-        bar.addView(glyph(1,"الصور",WHITE,v->pickSource(false)),new LinearLayout.LayoutParams(0,dp(60),1));
+        bar.addView(glyph(1,"الصور والفيديو",WHITE,v->pickSource(false)),new LinearLayout.LayoutParams(0,dp(60),1));
     }
     void scanTable(){
         note=text("",14,GREEN);note.setPadding(0,0,0,0);note.setIncludeFontPadding(false);add(note,-1,0);
@@ -1121,7 +1230,16 @@ public class MainActivity extends Activity {
         confirm.setVisibility(drafts.isEmpty()?View.GONE:View.VISIBLE);
         for(String[] data:drafts){
             EditText[] cells=new EditText[4];inputs.add(cells);
-            pairs(recordCard(draftArea,drafts.size()>1?inputs.size():0),data,cells);
+            LinearLayout card=recordCard(draftArea,drafts.size()>1?inputs.size():0);
+            pairs(card,data,cells);
+            if(drafts.size()>1){
+                Button remove=action("استبعاد",PALE,INK,v->{
+                    if(reading)return;
+                    int pos=inputs.indexOf(cells);remember();if(pos>=0)drafts.remove(pos);
+                    renderDraft();note.setText("للمراجعة  •  "+drafts.size());
+                });
+                remove.setTextSize(13);card.addView(remove,-1,dp(48));
+            }
         }
     }
     void saveScan(){
