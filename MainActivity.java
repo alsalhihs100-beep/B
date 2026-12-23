@@ -493,14 +493,15 @@ public class MainActivity extends Activity {
         }
         com.googlecode.tesseract.android.TessBaseAPI api=new com.googlecode.tesseract.android.TessBaseAPI();
         try{
-            if(!api.init(base.getAbsolutePath()+"/","ara+eng"))throw new IOException();
+            if(!api.init(base.getAbsolutePath()+"/","ara"))throw new IOException();
             api.setImage(bitmap);api.setPageSegMode(6);
             String first=api.getUTF8Text();
             if(first==null)first="";
             if(Reader.parse(first)[2].isEmpty()){
-                api.setPageSegMode(11);
+                if(!api.init(base.getAbsolutePath()+"/","eng"))return first;
+                api.setImage(bitmap);api.setPageSegMode(6);
                 String second=api.getUTF8Text();
-                if(second!=null)first+="\n"+second;
+                if(second!=null)first+="\n"+Reader.parse(second)[2];
             }
             return first;
         }finally{api.recycle();bitmap.recycle();}
