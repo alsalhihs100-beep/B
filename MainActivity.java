@@ -15,6 +15,7 @@ public class MainActivity extends Activity {
     static final int GREEN=0xff006957, INK=0xff123835, MINT=0xffc3ff97, WHITE=0xffffffff;
     final String[] periods={"زيارات اليوم","زيارات الأسبوع","زيارات الشهر"};
     int screen;
+    int libraryOrigin=2;
     LinearLayout body;
     View menu;
 
@@ -123,18 +124,21 @@ public class MainActivity extends Activity {
         if(saved!=null){
             for(int i=0;i<3;i++)draft[i]=saved.getString("f"+i,"");
             choice=saved.getInt("choice");
+            libraryOrigin=saved.getInt("origin",2);
         }
         show(saved==null?0:saved.getInt("screen"));
     }
     protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state); remember();
         for(int i=0;i<3;i++)state.putString("f"+i,draft[i]);
-        state.putInt("choice",choice);state.putInt("screen",screen);
+        state.putInt("origin",libraryOrigin);state.putInt("choice",choice);state.putInt("screen",screen);
     }
     void show(int page){
         remember();
         View focus=getCurrentFocus();
         if(focus!=null)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);
+        boolean expanding=screen==1 && page==2;
+        if(page==3 && (screen==1 || screen==2))libraryOrigin=screen;
         screen=page; menu=null;
         FrameLayout root=new FrameLayout(this);
         root.setFitsSystemWindows(true);root.setBackgroundColor(NIGHT);
@@ -148,6 +152,9 @@ public class MainActivity extends Activity {
             enter.animate().translationY(0).alpha(1).setDuration(350).start();
             return;
         }
+        if(page==1){
+            minimized(root);return;
+        }
         ScrollView scroll=new ScrollView(this);scroll.setBackgroundColor(PALE);
         root.addView(scroll);
         body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
@@ -155,7 +162,7 @@ public class MainActivity extends Activity {
         body.setFocusableInTouchMode(true);
         FrameLayout header=new FrameLayout(this);
         header.addView(new Landscape(false));
-        TextView title=text(page==2?"زياراتي":page==3?"مكتبتي":periods[page-4],26,WHITE);
+        TextView title=text(page==2?"زيارة جديدة":page==3?"مكتبتي":periods[page-4],26,WHITE);
         title.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
         FrameLayout.LayoutParams t=new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL);
         t.rightMargin=dp(25);t.leftMargin=dp(95);t.bottomMargin=dp(20);
@@ -195,8 +202,53 @@ public class MainActivity extends Activity {
                 tile.setOnClickListener(v->show(n+4));add(tile,106,12);
             }
         }else list(page-4);
+        if(expanding){
+            sheet.setPivotX(dp(42));sheet.setPivotY(dp(470));
+            sheet.setScaleX(.18f);sheet.setScaleY(.18f);sheet.setAlpha(0);
+            sheet.animate().scaleX(1).scaleY(1).alpha(1).setDuration(240).start();
+            return;
+        }
         body.setAlpha(0);body.setTranslationY(dp(9));
         body.animate().alpha(1).translationY(0).setDuration(200).start();
+    }
+    void minimized(FrameLayout root){
+        FrameLayout home=new FrameLayout(this);
+        home.setBackgroundColor(PALE);
+        root.addView(home);
+        home.addView(new Landscape(false),new FrameLayout.LayoutParams(-1,dp(150)));
+        LinearLayout visits=new LinearLayout(this);
+        visits.setOrientation(LinearLayout.VERTICAL);
+        visits.setGravity(Gravity.CENTER);
+        visits.setBackground(panel(WHITE,30));
+        visits.setContentDescription("زياراتي");
+        visits.setFocusable(true);
+        Symbol calendar=new Symbol(2);
+        calendar.setBackground(panel(0xffd8f4e8,26));
+        visits.addView(calendar,dp(78),dp(78));
+        TextView caption=text("زياراتي",23,INK);
+        caption.setPadding(0,dp(8),0,0);visits.addView(caption);
+        visits.setOnClickListener(v->show(3));
+        FrameLayout.LayoutParams card=new FrameLayout.LayoutParams(dp(196),dp(182),Gravity.CENTER);
+        card.bottomMargin=dp(34);home.addView(visits,card);
+        Button plus=action("+",GREEN,WHITE,v->show(2));
+        plus.setContentDescription("فتح نموذج إضافة زيارة");
+        plus.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,42);
+        plus.setIncludeFontPadding(false);plus.setGravity(Gravity.CENTER);
+        plus.setBackground(panel(GREEN,40));
+        FrameLayout.LayoutParams position=new FrameLayout.LayoutParams(dp(78),dp(78),Gravity.BOTTOM|Gravity.LEFT);
+        position.leftMargin=dp(22);position.bottomMargin=dp(24);
+        home.addView(plus,position);
+        plus.setScaleX(.45f);plus.setScaleY(.45f);
+        plus.animate().scaleX(1).scaleY(1).setDuration(200).start();
+    }
+    void minimizeForm(){
+        if(screen!=2)return;
+        final LinearLayout sheet=body;
+        View focused=getCurrentFocus();
+        if(focused!=null)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focused.getWindowToken(),0);
+        sheet.setPivotX(dp(45));sheet.setPivotY(sheet.getHeight());
+        sheet.animate().scaleX(.12f).scaleY(.12f).alpha(0).setDuration(175)
+            .withEndAction(()->{if(screen==2 && body==sheet)show(1);}).start();
     }
     GradientDrawable fieldBox(boolean focus){
         GradientDrawable box=panel(focus?WHITE:0xfff5f9f7,15);
@@ -212,7 +264,14 @@ public class MainActivity extends Activity {
                 name.setSpan(new android.text.style.ForegroundColorSpan(0xffd92b47),6,7,33);
                 label.setText(name);
             }
-            add(label,-1,i==0?4:13);
+            if(i==0){
+                FrameLayout first=new FrameLayout(this);
+                first.addView(label,new FrameLayout.LayoutParams(-2,-2,Gravity.RIGHT|Gravity.CENTER_VERTICAL));
+                Button minimize=action("−  تصغير",0xffdef6ed,GREEN,v->minimizeForm());
+                minimize.setTextSize(14);minimize.setContentDescription("تصغير نموذج الزيارة");
+                first.addView(minimize,new FrameLayout.LayoutParams(dp(98),dp(46),Gravity.LEFT|Gravity.CENTER_VERTICAL));
+                add(first,48,0);
+            }else add(label,-1,13);
             if(i==3)break;
             EditText field=new EditText(this);fields[i]=field;
             field.setSingleLine(true);field.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
@@ -297,6 +356,7 @@ public class MainActivity extends Activity {
     public void onBackPressed(){
         if(menu!=null&&menu.getVisibility()==View.VISIBLE)menu.setVisibility(View.GONE);
         else if(screen==0)super.onBackPressed();
-        else show(screen>=4?3:screen==3?2:0);
+        else if(screen==2)minimizeForm();
+        else show(screen>=4?3:screen==3?libraryOrigin:0);
     }
 }
