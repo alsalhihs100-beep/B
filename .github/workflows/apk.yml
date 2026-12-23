@@ -33,6 +33,9 @@ jobs:
           d8 --min-api 26 --lib "$jarpath" --output build/dex build/classes/sa/mosaedi/visits/*.class
           zip -qj build/base.apk build/dex/classes.dex
           zipalign -f 4 build/base.apk build/aligned.apk
+          aapt2 link -I "$jarpath" --manifest AndroidManifest.xml -o build/release.apk build/res.zip
+          zip -qj build/release.apk build/dex/classes.dex
+          zipalign -f 4 build/release.apk build/Mosaedi-unsigned.apk
           export PASS="$(openssl rand -hex 24)"
           keytool -genkeypair -keystore "$RUNNER_TEMP/test.p12" -alias preview -storepass:env PASS -keyalg RSA -keysize 2048 -validity 3650 -dname CN=MosaediPreview
           apksigner sign --ks "$RUNNER_TEMP/test.p12" --ks-pass env:PASS --out Mosaedi.apk build/aligned.apk
@@ -42,4 +45,9 @@ jobs:
         with:
           name: Mosaedi-APK
           path: Mosaedi.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mosaedi-for-offline-signing
+          path: build/Mosaedi-unsigned.apk
           if-no-files-found: error
