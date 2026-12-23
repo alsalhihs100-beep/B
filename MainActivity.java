@@ -119,6 +119,7 @@ public class MainActivity extends Activity {
         }
     }
     void remember(){
+        if(screen==7 && upper!=null){blocks[0]=upper.getText().toString();blocks[1]=lower.getText().toString();}
         if(screen==7&&!inputs.isEmpty()){
             drafts.clear();
             for(EditText[] fields:inputs){
@@ -134,6 +135,7 @@ public class MainActivity extends Activity {
     public void onCreate(Bundle saved){
         super.onCreate(saved);
         if(saved!=null){
+            laptop=saved.getBoolean("laptop",true);if(saved.getStringArray("blocks")!=null)blocks=saved.getStringArray("blocks");
             for(int i=0;i<saved.getInt("count");i++)drafts.add(saved.getStringArray("s"+i));
             for(int i=0;i<3;i++)draft[i]=saved.getString("f"+i,"");
             choice=saved.getInt("choice");
@@ -144,6 +146,7 @@ public class MainActivity extends Activity {
     protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state); remember();
         for(int i=0;i<3;i++)state.putString("f"+i,draft[i]);
+        state.putBoolean("laptop",laptop);state.putStringArray("blocks",blocks);
         state.putInt("count",drafts.size());for(int i=0;i<drafts.size();i++)state.putStringArray("s"+i,drafts.get(i));
         state.putInt("origin",libraryOrigin);state.putInt("choice",choice);state.putInt("screen",screen);
     }
@@ -491,7 +494,7 @@ public class MainActivity extends Activity {
         TextView hint;
         Button shutter;
         volatile boolean busy,ocrBusy;
-        boolean active,shooting;
+        boolean active,shooting,laptop;float split=.5f;
         int generation;
         long last,ocrTime;
         byte[] previous;
@@ -504,23 +507,32 @@ public class MainActivity extends Activity {
             Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
             Detection result;
             int iw=1,ih=1;
-            Map<Integer,String> verified=new HashMap<>();
+            List<Rect> verified=new ArrayList<>();
             long verifiedAt;
+            boolean dragging;
             Guide(){super(LiveCamera.this);}
+            public boolean onTouchEvent(MotionEvent e){
+                if(e.getAction()==MotionEvent.ACTION_DOWN)dragging=laptop&&Math.abs(e.getY()-getHeight()*split)<px(26);
+                if(dragging){
+                    split=Math.max(.15f,Math.min(.85f,e.getY()/getHeight()));invalidate();
+                }else if(e.getAction()==MotionEvent.ACTION_UP)focus();
+                return true;
+            }
             protected void onDraw(Canvas c){
-                if(result==null)return;
                 float sx=getWidth()/(float)iw,sy=getHeight()/(float)ih;
-                for(int[] b:result.boxes){
-                    if(b[2]<iw*.31f)continue;
-                    boolean hit=false;
-                    if(android.os.SystemClock.elapsedRealtime()-verifiedAt<2000)
-                        for(int center:verified.keySet())if(b[0]>iw*.59f && Math.abs((b[1]+b[3])/2-center)<iw/85)hit=true;
-                    int color=hit?0xff00fa92:0xffffbb32;
-                    RectF box=new RectF(b[0]*sx,b[1]*sy,b[2]*sx,b[3]*sy);
-                    paint.setColor(color);paint.setStyle(Paint.Style.FILL);paint.setAlpha(hit?58:19);
-                    c.drawRoundRect(box,px(3),px(3),paint);
-                    paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(hit?px(2):px(1));
-                    paint.setAlpha(hit?255:205);c.drawRoundRect(box,px(3),px(3),paint);
+                if(android.os.SystemClock.elapsedRealtime()-verifiedAt<2600){
+                    for(Rect b:verified){
+                        RectF box=new RectF(b.left*sx,b.top*sy,b.right*sx,b.bottom*sy);
+                        box.inset(-px(2),-px(2));paint.setStyle(Paint.Style.STROKE);
+                        paint.setColor(0xff00ec9a);paint.setStrokeWidth(px(1));c.drawRoundRect(box,px(3),px(3),paint);
+                    }
+                }
+                if(laptop){
+                    float y=split*getHeight();
+                    paint.setColor(GOLD);paint.setStrokeWidth(px(2));paint.setStyle(Paint.Style.FILL);
+                    c.drawLine(0,y,getWidth(),y,paint);
+                    c.drawRoundRect(new RectF(getWidth()/2f-px(23),y-px(7),getWidth()/2f+px(23),y+px(7)),px(7),px(7),paint);
+                    paint.setColor(NIGHT);c.drawLine(getWidth()/2f-px(12),y,getWidth()/2f+px(12),y,paint);
                 }
             }
         }
@@ -530,7 +542,7 @@ public class MainActivity extends Activity {
             return button;
         }
         protected void onCreate(Bundle b){
-            super.onCreate(b);
+            super.onCreate(b);laptop=getIntent().getBooleanExtra("laptop",true);
             LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
             root.setFitsSystemWindows(true);root.setBackgroundColor(NIGHT);
             hint=new TextView(this);hint.setGravity(Gravity.CENTER);hint.setTextColor(WHITE);hint.setTextSize(15);
@@ -541,8 +553,8 @@ public class MainActivity extends Activity {
             frame=new FrameLayout(this);stage.addView(frame,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
             preview=new TextureView(this);frame.addView(preview);preview.setSurfaceTextureListener(this);
             guide=new Guide();frame.addView(guide);
-            guide.setOnClickListener(v->focus());
-            TextView legend=new TextView(this);legend.setText("ذهبي  •  نص محتمل     أخضر  •  رقم زيارة مقروء");
+
+            TextView legend=new TextView(this);legend.setText(laptop?"اسحب الخط الذهبي بين النص العلوي والسفلي":"الإطار الأخضر حول الكلمات المقروءة");
             legend.setTextColor(GOLD);legend.setTextSize(13);legend.setGravity(Gravity.CENTER);
             root.addView(legend,-1,px(40));
             LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER);
@@ -599,7 +611,8 @@ public class MainActivity extends Activity {
                 Camera.Size picture=choose(params.getSupportedPictureSizes(),3200,(double)size.width/size.height);
                 params.setPreviewSize(size.width,size.height);params.setPictureSize(picture.width,picture.height);
                 params.setPreviewFormat(ImageFormat.NV21);params.setPictureFormat(ImageFormat.JPEG);
-                params.setJpegQuality(96);params.setRotation(rotation);
+                if(params.getSupportedAntibanding()!=null && params.getSupportedAntibanding().contains("auto"))params.setAntibanding("auto");
+                params.setJpegQuality(98);params.setRotation(rotation);
                 if(params.getSupportedFocusModes().contains(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE))
                     params.setFocusMode(Camera.Parameters.FOCUS_MODE_CONTINUOUS_PICTURE);
                 cam.setParameters(params);cam.setDisplayOrientation(rotation);
@@ -637,7 +650,7 @@ public class MainActivity extends Activity {
             int q=d.quality();
             hint.setText(q==1?"ثبّت الجوال حتى تستقر الإطارات":q==2?"قرّب الكاميرا حتى تتضح الكتابة":q==3?"اضغط على المعاينة لضبط التركيز":"حاذِ القائمة داخل الصورة ثم اضغط التقاط");
             long now=android.os.SystemClock.elapsedRealtime();
-            if(q!=0||ocrBusy||failed||now-ocrTime<750)return;
+            if(q==1||ocrBusy||failed||now-ocrTime<500)return;
             int epoch=movement;
             ocrBusy=true;ocrTime=now;
             reader.execute(()->{
@@ -645,18 +658,28 @@ public class MainActivity extends Activity {
                     if(engine==null){
                         File dir=prepareModels(this);
                         engine=new com.googlecode.tesseract.android.TessBaseAPI();
-                        if(!engine.init(dir.getAbsolutePath()+"/","eng"))throw new IOException();
+                        if(!engine.init(dir.getAbsolutePath()+"/","ara+eng"))throw new IOException();
                     }
-                    Map<Integer,String> hits=new HashMap<>();
-                    int checked=0;
-                    for(int[] box:d.boxes){
-                        int width=box[2]-box[0];
-                        if(box[0]<w*.59 || width<w*.045 || width>w*.115 || box[1]<0 || box[3]>=h)continue;
-                        int margin=Math.max(3,w/180);
-                        String value=digits(readBand(engine,gray,w,h,new int[]{box[1]+margin,box[3]-margin}));
-                        if(value.matches("7[0-9]{6}"))hits.put((box[1]+box[3])/2,value);
-                        if(++checked>=14)break;
-                    }
+                    List<Rect> hits=new ArrayList<>();
+                    int[] rgb=new int[w*h];
+                    for(int i=0;i<rgb.length;i++)rgb[i]=0xff000000|(gray[i]&255)*65793;
+                    Bitmap page=Bitmap.createBitmap(rgb,w,h,Bitmap.Config.ARGB_8888);
+                    try{
+                        engine.setImage(page);engine.setPageSegMode(11);
+                        engine.getUTF8Text();
+                        com.googlecode.tesseract.android.ResultIterator it=engine.getResultIterator();
+                        if(it!=null)try{
+                            it.begin();
+                            do{
+                                String word=it.getUTF8Text(3);
+                                if(word==null||it.confidence(3)<76)continue;
+                                String letters=word.replaceAll("[^\\p{L}\\p{Nd}]","");
+                                if(letters.length()<3||letters.matches("(.)\\1+"))continue;
+                                Rect box=it.getBoundingRect(3);
+                                if(box!=null&&box.width()>w/65 && box.height()>5 && box.height()<h/7)hits.add(box);
+                            }while(it.next(3));
+                        }finally{it.delete();}
+                    }finally{page.recycle();}
                     runOnUiThread(()->{
                         if(token==generation&&movement==epoch&&!shooting){
                             guide.verified=hits;guide.verifiedAt=android.os.SystemClock.elapsedRealtime();guide.invalidate();
@@ -669,11 +692,21 @@ public class MainActivity extends Activity {
         void take(){
             if(cam==null||shooting)return;
             shooting=true;shutter.setEnabled(false);hint.setText("جارٍ التقاط الصورة…");
+            final Camera current=cam;
+            final boolean[] taken={false};
+            Runnable snap=()->{
+                if(taken[0]||cam!=current||!active)return;
+                taken[0]=true;savePhoto();
+            };
+            try{cam.cancelAutoFocus();cam.autoFocus((ok,c)->snap.run());shutter.postDelayed(snap,1250);}
+            catch(RuntimeException ex){snap.run();}
+        }
+        void savePhoto(){
             try{
                 cam.takePicture(null,null,(data,c)->{
                     if(c!=cam)return;
                     try(FileOutputStream file=new FileOutputStream(new File(getCacheDir(),"visit.jpg"))){
-                        file.write(data);setResult(RESULT_OK);
+                        file.write(data);setResult(RESULT_OK,new Intent().putExtra("split",split));
                     }catch(Exception e){setResult(RESULT_CANCELED);}
                     finish();
                 });
@@ -693,7 +726,7 @@ public class MainActivity extends Activity {
             requestPermissions(new String[]{android.Manifest.permission.CAMERA},73);return;
         }
         photo().delete();
-        startActivityForResult(new Intent(this,LiveCamera.class),71);
+        startActivityForResult(new Intent(this,LiveCamera.class).putExtra("laptop",laptop),71);
     }
     public void onRequestPermissionsResult(int request,String[] names,int[] grants){
         super.onRequestPermissionsResult(request,names,grants);
@@ -707,9 +740,11 @@ public class MainActivity extends Activity {
         if(code!=71 && code!=72)return;
 
         if(result!=RESULT_OK || screen!=7){photo().delete();return;}
+        split=code==71&&data!=null?data.getFloatExtra("split",.5f):.5f;
         Uri picked=code==72&&data!=null?data.getData():null;
         reading=true;setBusy(true);
-        note.setText("جارٍ فصل الزيارات وقراءة البيانات…");
+        note.setText(laptop?"جارٍ قراءة أعلى الشاشة وأسفلها…":"جارٍ فصل الزيارات وقراءة البيانات…");
+        String[] output={"",""};
         new Thread(()->{
             ArrayList<String[]> found=new ArrayList<>();
             try{
@@ -719,13 +754,21 @@ public class MainActivity extends Activity {
                         while((n=in.read(buf))!=-1)out.write(buf,0,n);
                     }
                 }
-                found.addAll(recognize());
+                found.addAll(recognize(output));
             }catch(Exception|LinkageError|OutOfMemoryError ex){}
             finally{photo().delete();}
             runOnUiThread(()->{
                 reading=false;
                 if(isDestroyed()||isFinishing()||screen!=7)return;
                 setBusy(false);
+                if(laptop){
+                    blocks=output;
+                    upper.setText(blocks[0]);lower.setText(blocks[1]);review.setVisibility(View.VISIBLE);
+                    if(found.isEmpty()){
+                        note.setText(blocks[0].isEmpty()&&blocks[1].isEmpty()?"لم يتضح النص. قرّب الكاميرا وأعد المحاولة":"راجع النصين أو انسخهما، ثم اضغط تعبئة الجدول");
+                        return;
+                    }
+                }
                 if(found.isEmpty()){note.setText("لم تتضح الزيارات. قرّب الكاميرا وأظهر الجهة اليمنى كاملة.");return;}
                 drafts.clear();drafts.addAll(found);renderDraft();
                 note.setText("عدد الزيارات المقروءة "+found.size()+" • راجع البيانات قبل الحفظ");
@@ -733,7 +776,7 @@ public class MainActivity extends Activity {
         }).start();
     }
     void setBusy(boolean busy){
-        cameraButton.setEnabled(!busy);confirm.setEnabled(!busy);
+        mode.setEnabled(!busy);cameraButton.setEnabled(!busy);confirm.setEnabled(!busy);
         for(EditText[] fields:inputs)for(EditText cell:fields)cell.setEnabled(!busy);
     }
     static synchronized File prepareModels(android.content.Context context) throws IOException{
@@ -751,7 +794,7 @@ public class MainActivity extends Activity {
         }
         return base;
     }
-    ArrayList<String[]> recognize() throws IOException{
+    ArrayList<String[]> recognize(String[] output) throws IOException{
         File base=prepareModels(this);
         String path=photo().getAbsolutePath();
         BitmapFactory.Options opts=new BitmapFactory.Options();
@@ -767,7 +810,15 @@ public class MainActivity extends Activity {
             Bitmap rotated=Bitmap.createBitmap(bitmap,0,0,bitmap.getWidth(),bitmap.getHeight(),matrix,true);
             bitmap.recycle();bitmap=rotated;
         }
-        try{return extract(bitmap,base);}finally{bitmap.recycle();}
+        try{
+            if(!laptop)return extract(bitmap,base);
+            readScreen(bitmap,base,output);
+            if((output[0]+output[1]).contains("تخزين")){
+                ArrayList<String[]> rows=extract(bitmap,base);
+                if(!rows.isEmpty())return rows;
+            }
+            return fromBlocks(output[0],output[1]);
+        }finally{bitmap.recycle();}
     }
     static class Bands {
         static ArrayList<int[]> find(byte[] pixels,int w,int h){
@@ -892,6 +943,95 @@ public class MainActivity extends Activity {
             return result;
         }finally{api.recycle();}
     }
+    boolean laptop=true;
+    float split=.5f;
+    EditText upper,lower;
+    LinearLayout review;
+    String[] blocks={"",""};
+    CheckBox mode;
+    void reviewPanel(){
+        review=new LinearLayout(this);review.setOrientation(LinearLayout.VERTICAL);
+        add(review,-1,8);
+        for(int n=0;n<2;n++){
+            review.addView(text(n==0?"النص العلوي":"النص السفلي",15,GREEN));
+            EditText area=new EditText(this);
+            area.setGravity(Gravity.TOP|Gravity.RIGHT);area.setTextColor(INK);area.setTextSize(16);
+            area.setPadding(dp(12),dp(10),dp(12),dp(10));area.setBackground(fieldBox(false));
+            area.setMinLines(2);area.setMaxLines(8);area.setText(blocks[n]);
+            area.setHint("لم يتضح النص، يمكنك إدخاله هنا");
+            review.addView(area,-1,-2);
+            if(n==0)upper=area;else lower=area;
+        }
+        LinearLayout buttons=line();
+        buttons.addView(action("نسخ النص",PALE,GREEN,v->{
+            android.content.ClipboardManager clip=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            clip.setPrimaryClip(ClipData.newPlainText("نص الشاشة",upper.getText()+"\n"+lower.getText()));
+        }),new LinearLayout.LayoutParams(0,dp(54),1));
+        buttons.addView(action("تعبئة الجدول",GREEN,WHITE,v->{
+            ArrayList<String[]> proposed=fromBlocks(upper.getText().toString(),lower.getText().toString());
+            if(proposed.isEmpty()){note.setText("لم أجد بيانات زيارة واضحة. راجع النص وأضف عناوين الحقول.");return;}
+            drafts.clear();drafts.addAll(proposed);renderDraft();draftArea.requestFocus();
+        }),new LinearLayout.LayoutParams(0,dp(54),1));
+        review.addView(buttons);review.setVisibility(blocks[0].isEmpty()&&blocks[1].isEmpty()?View.GONE:View.VISIBLE);
+    }
+    static String[] fieldsFrom(String text){
+        StringBuilder formatted=new StringBuilder();
+        for(char c:text.toCharArray()){
+            int d=Character.digit(c,10);
+            formatted.append(d<0?c:(char)('0'+d));
+        }
+        String raw=formatted.toString().replaceAll("[\u200e\u200f\u202a-\u202e]","");
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?<![0-9])7[0-9]{6}(?![0-9])").matcher(raw);
+        String id=m.find()?m.group():"";
+        String[] parsed=Reader.parse(raw);
+        boolean labelled=raw.matches("(?isu).*(?:الاسم|الإسم|اسم المستفيد|المدين[ةه]|name|city).*");
+        if(!labelled && id.isEmpty()&&parsed[2].isEmpty())parsed[0]=parsed[1]="";
+        if(parsed[0].contains("تخزين")||parsed[0].contains("المعلومات"))parsed[0]="";
+        return new String[]{parsed[0],parsed[1],id,parsed[2]};
+    }
+    static ArrayList<String[]> fromBlocks(String top,String bottom){
+        ArrayList<String[]> result=new ArrayList<>();
+        String[] a=fieldsFrom(top),b=fieldsFrom(bottom);
+        boolean distinct=false;
+        for(int i:new int[]{0,2,3})if(!a[i].isEmpty()&&!b[i].isEmpty()&&!a[i].equals(b[i]))distinct=true;
+        if(distinct){result.add(a);result.add(b);}
+        else{
+            String[] merged=fieldsFrom(top+"\n"+bottom);
+            for(int i=0;i<4;i++)if(merged[i].isEmpty())merged[i]=a[i].isEmpty()?b[i]:a[i];
+            if(!String.join("",merged).isEmpty())result.add(merged);
+        }
+        return result;
+    }
+    void readScreen(Bitmap bitmap,File base,String[] result)throws IOException{
+        com.googlecode.tesseract.android.TessBaseAPI api=new com.googlecode.tesseract.android.TessBaseAPI();
+        try{
+            if(!api.init(base.getAbsolutePath()+"/","ara+eng"))throw new IOException();
+            int w=bitmap.getWidth(),h=bitmap.getHeight();
+            int cut=Math.max(1,Math.min(h-1,Math.round(h*split)));
+            for(int n=0;n<2;n++){
+                Bitmap region=Bitmap.createBitmap(bitmap,0,n==0?0:cut,w,n==0?cut:h-cut);
+                int width=Math.min(2800,Math.max(w,1850));
+                int height=Math.max(1,Math.round((float)region.getHeight()*width/w));
+                Bitmap adjusted=Bitmap.createBitmap(width,height,Bitmap.Config.ARGB_8888);
+                Canvas canvas=new Canvas(adjusted);
+                Paint ink=new Paint(Paint.FILTER_BITMAP_FLAG);
+                int[] sample=new int[100];Bitmap thumb=Bitmap.createScaledBitmap(region,10,10,true);
+                thumb.getPixels(sample,0,10,0,0,10,10);
+                int mean=0;for(int c:sample)mean+=Color.green(c);
+                float k=mean<11000?-1.35f:1.35f,b=128-128*k;
+                float r=.299f*k,g=.587f*k,bl=.114f*k;
+                ink.setColorFilter(new ColorMatrixColorFilter(new float[]{r,g,bl,0,b,r,g,bl,0,b,r,g,bl,0,b,0,0,0,1,0}));
+                canvas.drawBitmap(region,null,new Rect(0,0,width,height),ink);
+                if(region!=bitmap)region.recycle();
+                try{
+                    api.setImage(adjusted);api.setPageSegMode(6);
+                    String value=api.getUTF8Text();
+                    if(value==null||value.trim().length()<3){api.setPageSegMode(11);value=api.getUTF8Text();}
+                    result[n]=value==null?"":value.trim();
+                }finally{adjusted.recycle();}
+            }
+        }finally{api.recycle();}
+    }
     void scanTable(){
         cameraButton=new View(this){
             protected void onDraw(Canvas c){
@@ -908,12 +1048,19 @@ public class MainActivity extends Activity {
         cameraButton.setOnClickListener(v->capture());
         LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(76),dp(72));
         cp.gravity=Gravity.CENTER_HORIZONTAL;body.addView(cameraButton,cp);
-        note=text("صوّر القائمة كاملة مع إظهار أرقام الزيارات بوضوح",13,GREEN);add(note,-1,10);
+        mode=new CheckBox(this);mode.setText("وضع اللابتوب • أعلى وأسفل");mode.setTextColor(INK);
+        mode.setChecked(laptop);add(mode,50,6);
+        note=text(laptop?"ضع الخط بين النصين عند التصوير":"صوّر قائمة الزيارات كاملة",13,GREEN);add(note,-1,4);
+        mode.setOnCheckedChangeListener((v,on)->{
+            laptop=on;note.setText(on?"ضع الخط بين النصين عند التصوير":"صوّر قائمة الزيارات كاملة");
+            review.setVisibility(on&&(!blocks[0].isEmpty()||!blocks[1].isEmpty())?View.VISIBLE:View.GONE);
+        });
         add(action("اختيار صورة من الجهاز",PALE,GREEN,v->{
             if(reading)return;
             try{startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"),72);}
             catch(RuntimeException e){note.setText("تعذّر فتح الصور");}
         }),48,6);
+        reviewPanel();
         draftArea=new LinearLayout(this);draftArea.setOrientation(LinearLayout.VERTICAL);add(draftArea,-1,8);
         renderDraft();
         confirm=action("حفظ الزيارات",GREEN,WHITE,v->saveScan());add(confirm,52,12);
@@ -990,7 +1137,7 @@ public class MainActivity extends Activity {
             }
             if(added==0){note.setText(skipped>0?"أرقام الزيارات محفوظة مسبقًا":"أدخل بيانات الزيارة");return;}
             if(getSharedPreferences("visits",0).edit().putString("rows",all.toString()).commit()){
-                inputs.clear();drafts.clear();show(7);
+                inputs.clear();drafts.clear();upper.setText("");lower.setText("");show(7);
                 if(skipped>0)note.setText("تم تجاوز الزيارات المكررة وعددها "+skipped);
                 return;
             }
