@@ -26,15 +26,17 @@ jobs:
           export PATH="$ANDROID_HOME/build-tools/35.0.0:$PATH"
           jarpath="$ANDROID_HOME/platforms/android-35/android.jar"
           mkdir -p build/{classes,dex}
-          sed 's/package="sa.mosaedi.visits"/package="sa.mosaedi.visits.preview"/;s/android:name=".MainActivity"/android:name="sa.mosaedi.visits.MainActivity"/;s/مساعدي/مساعدي تجريبي/' AndroidManifest.xml > build/AndroidManifest.xml
+          sed 's/package="sa.mosaedi.visits"/package="sa.mosaedi.visits.preview"/;s/android:name=".MainActivity"/android:name="sa.mosaedi.visits.MainActivity"/;s/sa.mosaedi.visits.capture/sa.mosaedi.visits.preview.capture/;s/مساعدي/مساعدي تجريبي/' AndroidManifest.xml > build/AndroidManifest.xml
           mkdir -p build/assets
-          curl -fsSL --retry 2 https://jitpack.io/com/github/adaptech-cz/Tesseract4Android/tesseract4android/4.9.0/tesseract4android-4.9.0.aar -o build/ocr.aar || curl -fsSL https://jitpack.io/cz/adaptech/tesseract4android/tesseract4android/4.9.0/tesseract4android-4.9.0.aar -o build/ocr.aar
+          curl -fsSL --retry 2 https://jitpack.io/cz/adaptech/tesseract4android/tesseract4android/4.9.0/tesseract4android-4.9.0.aar -o build/ocr.aar
           unzip -q build/ocr.aar classes.jar 'jni/*' -d build
           mv build/jni build/lib
           for lang in ara eng; do
             curl -fsSL --retry 2 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/$lang.traineddata" -o "build/assets/$lang.traineddata"
           done
-          sha256sum build/ocr.aar build/assets/*
+          echo "bce5d6413a1a5ae3d7240033fbbc851ba3217d0a08d9769400e17a077f42cb2a  build/ocr.aar" | sha256sum -c -
+          echo "e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729  build/assets/ara.traineddata" | sha256sum -c -
+          echo "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2  build/assets/eng.traineddata" | sha256sum -c -
           aapt2 compile --dir res -o build/res.zip
           aapt2 link -A build/assets -I "$jarpath" --manifest build/AndroidManifest.xml -o build/base.apk build/res.zip
           javac --release 8 -classpath "$jarpath:build/classes.jar" -d build/classes MainActivity.java
