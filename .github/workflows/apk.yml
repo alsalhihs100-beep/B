@@ -27,14 +27,24 @@ jobs:
           jarpath="$ANDROID_HOME/platforms/android-35/android.jar"
           mkdir -p build/{classes,dex}
           sed 's/package="sa.mosaedi.visits"/package="sa.mosaedi.visits.preview"/;s/android:name=".MainActivity"/android:name="sa.mosaedi.visits.MainActivity"/;s/مساعدي/مساعدي تجريبي/' AndroidManifest.xml > build/AndroidManifest.xml
+          mkdir -p build/assets
+          curl -fsSL --retry 2 https://jitpack.io/com/github/adaptech-cz/Tesseract4Android/tesseract4android/4.9.0/tesseract4android-4.9.0.aar -o build/ocr.aar || curl -fsSL https://jitpack.io/cz/adaptech/tesseract4android/tesseract4android/4.9.0/tesseract4android-4.9.0.aar -o build/ocr.aar
+          unzip -q build/ocr.aar classes.jar 'jni/*' -d build
+          mv build/jni build/lib
+          for lang in ara eng; do
+            curl -fsSL --retry 2 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/$lang.traineddata" -o "build/assets/$lang.traineddata"
+          done
+          sha256sum build/ocr.aar build/assets/*
           aapt2 compile --dir res -o build/res.zip
-          aapt2 link -I "$jarpath" --manifest build/AndroidManifest.xml -o build/base.apk build/res.zip
-          javac --release 8 -classpath "$jarpath" -d build/classes MainActivity.java
-          d8 --min-api 26 --lib "$jarpath" --output build/dex build/classes/sa/mosaedi/visits/*.class
+          aapt2 link -A build/assets -I "$jarpath" --manifest build/AndroidManifest.xml -o build/base.apk build/res.zip
+          javac --release 8 -classpath "$jarpath:build/classes.jar" -d build/classes MainActivity.java
+          d8 --min-api 26 --lib "$jarpath" --output build/dex build/classes.jar build/classes/sa/mosaedi/visits/*.class
           zip -qj build/base.apk build/dex/classes.dex
+          (cd build && zip -qr base.apk lib)
           zipalign -f 4 build/base.apk build/aligned.apk
-          aapt2 link -I "$jarpath" --manifest AndroidManifest.xml -o build/release.apk build/res.zip
+          aapt2 link -A build/assets -I "$jarpath" --manifest AndroidManifest.xml -o build/release.apk build/res.zip
           zip -qj build/release.apk build/dex/classes.dex
+          (cd build && zip -qr release.apk lib)
           zipalign -f 4 build/release.apk build/Mosaedi-unsigned.apk
           export PASS="$(openssl rand -hex 24)"
           keytool -genkeypair -keystore "$RUNNER_TEMP/test.p12" -alias preview -storepass:env PASS -keyalg RSA -keysize 2048 -validity 3650 -dname CN=MosaediPreview
