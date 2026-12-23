@@ -575,7 +575,7 @@ public class MainActivity extends Activity {
         return s.toString();
     }
     static String cleanArabic(String s,boolean city){
-        if(s.matches(".*(تخزين|المعلومات|الأهمية|الهاتف|الحي|المملكة|المواقع|خارج).*"))return "";
+        if(s.matches(".*(تخزين|المعلومات|الأهمية|الهاتف|\\bالحي\\b|المملكة|المواقع|خارج).*"))return "";
         if(city)s=s.replaceFirst("^.*?(?:المدين[ةه]|[:：])[:： ]*","");
         if(!city && s.contains("المدين"))return "";
         s=s.replaceAll("[^ء-ي ]"," ").replaceAll(" +"," ").trim();
