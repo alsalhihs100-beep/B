@@ -113,20 +113,21 @@ public class MainActivity extends Activity {
     public void onCreate(Bundle saved){
         super.onCreate(saved);
         if(saved!=null){
+            profile=saved.getString("profile","");
             laptop=saved.getBoolean("laptop",true);if(saved.getStringArray("blocks")!=null)blocks=saved.getStringArray("blocks");
             for(int i=0;i<saved.getInt("count");i++)drafts.add(saved.getStringArray("s"+i));
             for(int i=0;i<4;i++)draft[i]=saved.getString("f"+i,"");
             choice=saved.getInt("choice");
             libraryOrigin=saved.getInt("origin",2);
         }
-        if(saved==null&&store().getBoolean("pending",false))queueCopy(false);
+
         Intent incoming=getIntent();
         if(saved==null&&Intent.ACTION_SEND.equals(incoming.getAction())&&incoming.getType()!=null&&incoming.getType().startsWith("video/")){
             show(7);importMedia((Uri)incoming.getParcelableExtra(Intent.EXTRA_STREAM),true);
         }else show(saved==null?0:saved.getInt("screen"));
     }
     protected void onSaveInstanceState(Bundle state){
-        super.onSaveInstanceState(state); remember();
+        super.onSaveInstanceState(state); remember();state.putString("profile",profile);
         for(int i=0;i<4;i++)state.putString("f"+i,draft[i]);
         state.putBoolean("laptop",laptop);state.putStringArray("blocks",blocks);
         state.putInt("count",drafts.size());for(int i=0;i<drafts.size();i++)state.putStringArray("s"+i,drafts.get(i));
@@ -145,15 +146,15 @@ public class MainActivity extends Activity {
         setContentView(root);
         if(page==0){
             root.addView(new Landscape(true));
-            Button enter=action("دخول",GOLD,NIGHT,v->show(2));
+            Button enter=action("دخول",GOLD,NIGHT,v->openProfile(""));
             FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(256),dp(66),Gravity.CENTER_HORIZONTAL|Gravity.BOTTOM);
             pos.bottomMargin=dp(68);root.addView(enter,pos);
-            Button google=action("GOOGLE",WHITE,INK,v->googleMenu());
+            Button google=action("GOOGLE",WHITE,INK,v->chooseGoogle());
             FrameLayout.LayoutParams gp=new FrameLayout.LayoutParams(dp(256),dp(60),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
             gp.bottomMargin=dp(148);root.addView(google,gp);
             syncLabel=text("",12,WHITE);syncLabel.setMaxLines(2);
             root.addView(syncLabel,new FrameLayout.LayoutParams(-1,dp(62),Gravity.BOTTOM));refreshStatus();
-            google.setOnLongClickListener(v->{fileOptions();return true;});
+            google.setOnLongClickListener(v->{googleMenu();return true;});
             enter.setTranslationY(dp(12));enter.setAlpha(0);
             enter.animate().translationY(0).alpha(1).setDuration(350).start();
             return;
@@ -173,6 +174,10 @@ public class MainActivity extends Activity {
         add(header,68,0);
         LinearLayout sheet=body;
         if(page==2){
+            if(!profile.isEmpty()){
+                TextView email=text(profile,14,GREEN);email.setSingleLine(true);email.setTextDirection(View.TEXT_DIRECTION_LTR);
+                email.setOnClickListener(v->googleMenu());email.setContentDescription(profile+"، إعدادات النسخ الاحتياطي");add(email,46,0);
+            }
             form();
         }else if(page==3){
             for(int i=0;i<3;i++){
@@ -265,7 +270,23 @@ public class MainActivity extends Activity {
     static final String SCOPE="oauth2:https://www.googleapis.com/auth/drive.appdata";
     String pendingAccount;
     TextView syncLabel;
-    SharedPreferences store(){return getSharedPreferences("visits",0);}
+    volatile String profile="";
+    SharedPreferences store(){
+        String current=profile;
+        SharedPreferences original=getSharedPreferences("visits",0);
+        if(current.isEmpty()||current.equalsIgnoreCase(original.getString("account","")))return original;
+        String suffix=android.util.Base64.encodeToString(current.toLowerCase(Locale.ROOT).getBytes(java.nio.charset.StandardCharsets.UTF_8),10);
+        return getSharedPreferences("visits-"+suffix,0);
+    }
+    void openProfile(String email){
+        if(!profile.equalsIgnoreCase(email)){
+            Arrays.fill(draft,"");choice=0;drafts.clear();inputs.clear();blocks=new String[]{"",""};
+            upper=null;lower=null;program=null;
+        }
+        profile=email;
+        show(2);
+        if(store().contains("account")||store().contains("doc"))queueCopy(false);
+    }
     void message(String text){
         runOnUiThread(()->{
             if(isDestroyed()||isFinishing())return;
@@ -284,7 +305,7 @@ public class MainActivity extends Activity {
     void chooseGoogle(){
         try{
             startActivityForResult(android.accounts.AccountManager.newChooseAccountIntent(null,null,new String[]{"com.google"},null,null,null,null),91);
-        }catch(RuntimeException e){fileOptions();}
+        }catch(RuntimeException e){message("تعذّر فتح حسابات Google على الجهاز");}
     }
     void fileOptions(){
         new android.app.AlertDialog.Builder(this).setTitle("نسخة الزيارات")
@@ -302,8 +323,8 @@ public class MainActivity extends Activity {
     void googleMenu(){
         SharedPreferences p=store();
         if(!p.contains("doc")&&!p.contains("account")){
-            new android.app.AlertDialog.Builder(this).setTitle("Google Drive")
-                .setItems(new String[]{"اختيار حساب Google","نسخ أو استعادة بملف Drive"},(d,i)->{if(i==0)chooseGoogle();else fileOptions();}).show();
+            if(!profile.isEmpty()){accountDialog(profile);return;}
+            fileOptions();
             return;
         }
         new android.app.AlertDialog.Builder(this).setTitle(p.getString("account","ملف النسخ"))
@@ -340,8 +361,8 @@ public class MainActivity extends Activity {
         if(data==null)return;
         if(code==91){
             String email=data.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME);
-            if(email!=null && "com.google".equals(data.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_TYPE)))accountDialog(email);
-            else fileOptions();
+            if(email!=null&&!email.trim().isEmpty()&&"com.google".equals(data.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_TYPE)))openProfile(email);
+            else message("لم يتم اختيار حساب Google");
             return;
         }
         Uri uri=data.getData();if(uri==null||!"content".equals(uri.getScheme()))return;
@@ -424,7 +445,7 @@ public class MainActivity extends Activity {
             String snapshot;
             synchronized(DATA){
                 if(!linking&&(!email.equals(p.getString("account",""))||!doc.equals(p.getString("doc",""))))return;
-                snapshot=merge(rows(),remote).toString();
+                snapshot=merge(new JSONArray(p.getString("rows","[]")),remote).toString();
                 SharedPreferences.Editor ed=p.edit().putString("rows",snapshot).putBoolean("pending",true);
                 if(google)ed.putString("account",email).remove("doc");else ed.putString("doc",doc).remove("account");
                 if(!ed.commit())throw new IOException();
@@ -449,15 +470,16 @@ public class MainActivity extends Activity {
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
                 refreshStatus();
+                if(store()!=p)return;
                 if(manual){message(google?"تمت المزامنة":"تم تحديث الملف. تحقق من رفعه في Drive");if(screen==0)show(2);}
             });
         }catch(Exception e){
             message("لم يكتمل النسخ. احتفظ بالتطبيق وأعد المحاولة");
-            if(linking&&!email.isEmpty())runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())fileOptions();});
+            if(linking&&store()==p&&!email.isEmpty())runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())fileOptions();});
         }
     }
     JSONArray rows() throws JSONException{
-        return new JSONArray(getSharedPreferences("visits",0).getString("rows","[]"));
+        return new JSONArray(store().getString("rows","[]"));
     }
     void save(){
         if(fields[0].getText().toString().trim().isEmpty()){
