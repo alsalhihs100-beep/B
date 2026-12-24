@@ -45,9 +45,14 @@ jobs:
           cp -r build/assets models
           gradle --no-daemon assembleRelease
           cp build/outputs/apk/release/*unsigned.apk build/signing-input.bin
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" build/apksigner.jar
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o build/json.jar
       - uses: actions/upload-artifact@v4
         with:
           name: Developer-only-offline-signing-NOT-installable
-          path: build/signing-input.bin
+          path: |
+            build/signing-input.bin
+            build/apksigner.jar
+            build/json.jar
           if-no-files-found: error
 

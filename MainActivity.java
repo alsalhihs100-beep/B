@@ -138,7 +138,7 @@ public class MainActivity extends Activity {
             cover(root);
             return;
         }
-        ScrollView scroll=page==2?new EntryScroll():new ScrollView(this);scroll.setFillViewport(page==2);
+        ScrollView scroll=page==2?new EntryScroll():new ScrollView(this);scroll.setFillViewport(page==2||page==7);
         scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xffe3e6ff,0xfff6f7fc,0xffe2f4f7}));
         root.addView(scroll);
         body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
@@ -1717,6 +1717,27 @@ public class MainActivity extends Activity {
         }
         return groups;
     }
+    static final int MAX_DAYS=3;
+    int groupPage;
+    static boolean fitsSchedule(JSONArray all,int moving,long target)throws JSONException{
+        Set<java.time.LocalDate> days=new HashSet<>();
+        for(int j=0;j<all.length();j++){
+            JSONObject row=all.getJSONObject(j);
+            if(row.has("deletedId")||completed(row)>0)continue;
+            long when=row.optLong("scheduled");
+            if(when>0)days.add(scheduledDay(when));
+        }
+
+        if(days.contains(scheduledDay(target)))return true;
+        days.clear();
+        for(int j=0;j<all.length();j++){
+            JSONObject row=all.getJSONObject(j);
+            if(j==moving||row.has("deletedId")||completed(row)>0)continue;
+            long when=row.optLong("scheduled");
+            if(when>0)days.add(scheduledDay(when));
+        }
+        return days.size()<MAX_DAYS;
+    }
     final ArrayList<View> guarded=new ArrayList<>();
     void refreshLocks(){
         java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
@@ -1791,9 +1812,19 @@ public class MainActivity extends Activity {
             TreeMap<java.time.LocalDate,JSONArray> groups=groupVisits(rows(),primary);
             dayHeading();
             drawGrid(primary);
+            groupPage=Math.min(groupPage,Math.max(0,(groups.size()-1)/MAX_DAYS));
+            if(!groups.isEmpty())body.addView(new View(this),new LinearLayout.LayoutParams(1,0,1));
+            int index=0;
             for(Map.Entry<java.time.LocalDate,JSONArray> group:groups.entrySet()){
+                if(index++/MAX_DAYS!=groupPage)continue;
                 scheduledBanner(group.getKey());
                 drawGrid(group.getValue());
+            }
+            if(groups.size()>MAX_DAYS){
+                int pages=(groups.size()+MAX_DAYS-1)/MAX_DAYS;
+                add(action("مواعيد أخرى  "+(groupPage+1)+" / "+pages,WHITE,GREEN,v->{
+                    if(!reading){groupPage=(groupPage+1)%pages;show(7);}
+                }),48,12);
             }
             refreshLocks();
         }catch(JSONException e){note.setText("تعذّر عرض السجل");}
@@ -1840,8 +1871,11 @@ public class MainActivity extends Activity {
                     JSONObject item=all.getJSONObject(j);
                     if(!visitKey(item).equals(visitKey(source)))continue;
                     if(item.optLong("modified")!=source.optLong("modified")){message("تم تحديث الزيارة، أعد المحاولة");show(7);return;}
-                    if(date==0&&locked(item.optLong("scheduled"),java.time.ZonedDateTime.now(RIYADH)))return;
+                    if(state!=null&&date==0&&locked(item.optLong("scheduled"),java.time.ZonedDateTime.now(RIYADH)))return;
                     if(date>0&&!allowed(scheduledDay(date),java.time.LocalDate.now(RIYADH)))return;
+                    if(date>0&&!fitsSchedule(all,j,date)){
+                        message("الحد ٣ أيام إضافية. اختر أحد الأيام المجدولة");return;
+                    }
                     if(state==null)all.put(j,new JSONObject().put("deletedId",visitKey(item)));
                     else item.put("state",state).put("scheduled",date).put("modified",Math.max(System.currentTimeMillis(),item.optLong("modified")+1));
                     if(persist(all))show(7);else message("تعذّر حفظ التغيير");
@@ -1853,8 +1887,16 @@ public class MainActivity extends Activity {
     void visitAction(JSONObject r,int index){
         if(reading)return;
         if(index==1){schedulePicker(r.optLong("scheduled"),target->changeVisit(r,"مجدولة",target));return;}
+        if(index==2){
+            new android.app.AlertDialog.Builder(this)
+                .setTitle("هل قمت بإلغاء / تعذّر / تحويل الزيارة؟")
+                .setMessage(r.optString("person")+"  "+r.optString("num"))
+                .setNegativeButton("لا",null)
+                .setPositiveButton("نعم",(dialog,which)->changeVisit(r,null,0)).show();
+            return;
+        }
         if(locked(r.optLong("scheduled"),java.time.ZonedDateTime.now(RIYADH)))return;
-        if(index==2){changeVisit(r,null,0);return;}
+
         new android.app.AlertDialog.Builder(this).setTitle("هل تمت الزيارة؟")
             .setMessage(r.optString("person")+"  "+r.optString("num"))
             .setNegativeButton("لا",null).setPositiveButton("نعم",(dialog,which)->changeVisit(r,"منفّذة",0)).show();
@@ -1865,7 +1907,7 @@ public class MainActivity extends Activity {
         for(int i=0;i<3;i++){
             final int idx=i;
             Button button=action(titles[i],new int[]{0xffd7f8ef,0xffe9e6ff,0xffffe6ed}[i],new int[]{0xff00674d,0xff4930b0,0xffaf2047}[i],v->visitAction(r,idx));
-            if(i!=1&&r.optLong("scheduled")>0)guard(button,r.optLong("scheduled"));
+            if(i==0&&r.optLong("scheduled")>0)guard(button,r.optLong("scheduled"));
             button.setTextSize(13);button.setElevation(0);button.setMinimumWidth(0);button.setMinWidth(0);
             button.setPadding(dp(6),dp(4),dp(6),dp(4));
             if(i>0)box.addView(new View(this),dp(6),1);
