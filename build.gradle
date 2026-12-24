@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' version '8.9.2' }
+android {
+    namespace 'sa.mosaedi.visits'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'sa.mosaedi.visits'
+        minSdk 26
+        targetSdk 35
+        versionCode 15
+        versionName '10.0'
+    }
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            java.srcDirs=['src']
+            res.srcDirs=['res']
+            assets.srcDirs=['models']
+        }
+    }
+    lint { checkReleaseBuilds false }
+}
+dependencies {
+    implementation files('ocr.aar')
+    implementation 'androidx.credentials:credentials:1.5.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+    implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+    implementation 'com.google.firebase:firebase-auth:23.2.0'
+}

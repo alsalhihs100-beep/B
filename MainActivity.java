@@ -112,6 +112,9 @@ public class MainActivity extends Activity {
     }
     public void onCreate(Bundle saved){
         super.onCreate(saved);
+        initGoogle();
+        if(saved!=null&&!saved.getString("profile","").isEmpty() &&
+            (auth==null||auth.getCurrentUser()==null||!saved.getString("profile","").equalsIgnoreCase(auth.getCurrentUser().getEmail())))saved=null;
         if(saved!=null){
             profile=saved.getString("profile","");
             laptop=saved.getBoolean("laptop",true);if(saved.getStringArray("blocks")!=null)blocks=saved.getStringArray("blocks");
@@ -145,11 +148,12 @@ public class MainActivity extends Activity {
         root.setFitsSystemWindows(true);root.setBackgroundColor(NIGHT);
         setContentView(root);
         if(page==0){
+            if(auth!=null)auth.signOut();
             root.addView(new Landscape(true));
-            Button enter=action("دخول",GOLD,NIGHT,v->openProfile(""));
+            Button enter=enterButton=action("دخول",GOLD,NIGHT,v->openProfile(""));
             FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(256),dp(66),Gravity.CENTER_HORIZONTAL|Gravity.BOTTOM);
             pos.bottomMargin=dp(68);root.addView(enter,pos);
-            Button google=action("GOOGLE",WHITE,INK,v->chooseGoogle());
+            Button google=googleButton=action("GOOGLE",WHITE,INK,v->chooseGoogle());
             FrameLayout.LayoutParams gp=new FrameLayout.LayoutParams(dp(256),dp(60),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
             gp.bottomMargin=dp(148);root.addView(google,gp);
             syncLabel=text("",12,WHITE);syncLabel.setMaxLines(2);
@@ -302,10 +306,60 @@ public class MainActivity extends Activity {
         String status=p.getBoolean("pending",false)?"بانتظار النسخ":p.getString("status","");
         syncLabel.setText((account.isEmpty()?(file.isEmpty()?"": "ملف النسخ"):account)+"  "+status);
     }
-    void chooseGoogle(){
+    Button enterButton,googleButton;
+    com.google.firebase.auth.FirebaseAuth auth;
+    String webId;
+    void initGoogle(){
         try{
-            startActivityForResult(android.accounts.AccountManager.newChooseAccountIntent(null,null,new String[]{"com.google"},null,null,null,null),91);
-        }catch(RuntimeException e){message("تعذّر فتح حسابات Google على الجهاز");}
+            JSONObject config=new JSONObject(readAll(getAssets().open("auth.json")));
+            webId=config.getString("webId");
+            if(com.google.firebase.FirebaseApp.getApps(this).isEmpty()){
+                com.google.firebase.FirebaseApp.initializeApp(getApplicationContext(),
+                    new com.google.firebase.FirebaseOptions.Builder()
+                    .setApplicationId(config.getString("applicationId"))
+                    .setApiKey(config.getString("apiKey"))
+                    .setProjectId(config.getString("projectId")).build());
+            }
+            auth=com.google.firebase.auth.FirebaseAuth.getInstance();
+        }catch(Exception ignored){auth=null;}
+    }
+    void loginBusy(boolean busy){
+        enterButton.setEnabled(!busy);
+        googleButton.setEnabled(!busy);
+        googleButton.setText(busy?"…":"GOOGLE");
+    }
+    void chooseGoogle(){
+        if(auth==null){message("إعداد Google غير متاح");return;}
+        loginBusy(true);
+        try{
+            androidx.credentials.GetCredentialRequest request=new androidx.credentials.GetCredentialRequest.Builder()
+                .addCredential(new com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption.Builder(webId).build()).build();
+            androidx.credentials.CredentialManager.create(this).getCredentialAsync(this,request,
+                new android.os.CancellationSignal(),this::runOnUiThread,
+                new androidx.credentials.CredentialManagerCallback<androidx.credentials.GetCredentialResponse,androidx.credentials.exceptions.GetCredentialException>(){
+                    public void onResult(androidx.credentials.GetCredentialResponse response){
+                        if(isDestroyed()||isFinishing())return;
+                        try{
+                            String token=com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.createFrom(response.getCredential().getData()).getIdToken();
+                            auth.signInWithCredential(com.google.firebase.auth.GoogleAuthProvider.getCredential(token,null))
+                                .addOnCompleteListener(task->{
+                                    if(isDestroyed()||isFinishing())return;
+                                    loginBusy(false);
+                                    com.google.firebase.auth.FirebaseUser user=task.isSuccessful()?task.getResult().getUser():null;
+                                    if(user==null||user.getEmail()==null||!user.isEmailVerified()){
+                                        auth.signOut();message("تعذّر التحقق من حساب Google");return;
+                                    }
+                                    openProfile(user.getEmail());
+                                });
+                        }catch(Exception e){loginBusy(false);message("تعذّر قراءة بيانات تسجيل الدخول");}
+                    }
+                    public void onError(androidx.credentials.exceptions.GetCredentialException e){
+                        loginBusy(false);
+                        if(!(e instanceof androidx.credentials.exceptions.GetCredentialCancellationException))
+                            message("تحقق من خدمات Google واتصال الإنترنت");
+                    }
+                });
+        }catch(Exception e){loginBusy(false);message("تعذّر فتح تسجيل الدخول");}
     }
     void fileOptions(){
         new android.app.AlertDialog.Builder(this).setTitle("نسخة الزيارات")
@@ -359,12 +413,6 @@ public class MainActivity extends Activity {
     }
     void backupResult(int code,Intent data){
         if(data==null)return;
-        if(code==91){
-            String email=data.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME);
-            if(email!=null&&!email.trim().isEmpty()&&"com.google".equals(data.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_TYPE)))openProfile(email);
-            else message("لم يتم اختيار حساب Google");
-            return;
-        }
         Uri uri=data.getData();if(uri==null||!"content".equals(uri.getScheme()))return;
         try{
             getContentResolver().takePersistableUriPermission(uri,3);
@@ -902,7 +950,7 @@ public class MainActivity extends Activity {
     }
     protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
-        if(code>=91&&code<=93){if(result==RESULT_OK)backupResult(code,data);return;}
+        if(code>=92&&code<=93){if(result==RESULT_OK)backupResult(code,data);return;}
         if(code==74||code==75){
             if(result==RESULT_OK&&data!=null)importMedia(data.getData(),code==74);
             return;

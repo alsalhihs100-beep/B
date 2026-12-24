@@ -18,6 +18,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
       - name: Build and verify Android APK
         shell: bash
         run: |
@@ -36,19 +39,15 @@ jobs:
           echo "bce5d6413a1a5ae3d7240033fbbc851ba3217d0a08d9769400e17a077f42cb2a  build/ocr.aar" | sha256sum -c -
           echo "e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729  build/assets/ara.traineddata" | sha256sum -c -
           echo "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2  build/assets/eng.traineddata" | sha256sum -c -
-          aapt2 compile --dir res -o build/res.zip
-          javac --release 8 -classpath "$jarpath:build/classes.jar" -d build/classes MainActivity.java
-          d8 --min-api 26 --lib "$jarpath" --output build/dex build/classes.jar build/classes/sa/mosaedi/visits/*.class
-          aapt2 link -A build/assets -I "$jarpath" --manifest AndroidManifest.xml -o build/release.apk build/res.zip
-          zip -qj build/release.apk build/dex/classes.dex
-          (cd build && zip -qr release.apk lib)
-          zipalign -f 4 build/release.apk build/Mosaedi-unsigned.apk
-          zipalign -c 4 build/Mosaedi-unsigned.apk
-          aapt2 dump badging build/Mosaedi-unsigned.apk > build/metadata.txt
-          grep -F "package: name='sa.mosaedi.visits'" build/metadata.txt
-          mv build/Mosaedi-unsigned.apk build/signing-input.bin
+          mkdir -p src/sa/mosaedi/visits
+          cp MainActivity.java src/sa/mosaedi/visits/
+          cp build/ocr.aar .
+          cp -r build/assets models
+          gradle --no-daemon assembleRelease
+          cp build/outputs/apk/release/*unsigned.apk build/signing-input.bin
       - uses: actions/upload-artifact@v4
         with:
           name: Developer-only-offline-signing-NOT-installable
           path: build/signing-input.bin
           if-no-files-found: error
+
