@@ -712,7 +712,51 @@ public class MainActivity extends Activity {
             if(linking&&store()==p&&!email.isEmpty())runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())fileOptions();});
         }
     }
+    static long promote(JSONArray list,long checked,long today,long now)throws JSONException{
+        if(checked>=today)return Long.MIN_VALUE;
+        long first=Long.MAX_VALUE;
+        for(int i=0;i<list.length();i++){
+            JSONObject row=list.getJSONObject(i);
+            if(inPrimary(row))return Long.MIN_VALUE;
+            if(!row.has("deletedId")&&completed(row)==0&&row.optLong("scheduled")>0)
+                first=Math.min(first,row.optLong("scheduled"));
+        }
+        if(first==Long.MAX_VALUE)return Long.MIN_VALUE;
+        java.time.LocalDate day=scheduledDay(first);
+        for(int i=0;i<list.length();i++){
+            JSONObject row=list.getJSONObject(i);
+            long stamp=row.optLong("scheduled");
+            if(row.has("deletedId")||completed(row)>0||stamp<=0||!day.equals(scheduledDay(stamp)))continue;
+            row.put("primaryDay",day.toEpochDay()).put("scheduled",0).put("executionDay",stamp)
+               .put("modified",Math.max(now,row.optLong("modified")+1));
+            row.remove("state");
+        }
+        return day.toEpochDay();
+    }
+    boolean rollover(){
+        synchronized(DATA){
+            SharedPreferences p=store();
+            long today=businessDay(java.time.ZonedDateTime.now(RIYADH));
+            long checked=p.getLong("checkedDay",today);
+            if(checked>=today)return false;
+            try{
+                JSONArray list=new JSONArray(p.getString("rows","[]"));
+                long promoted=promote(list,checked,today,System.currentTimeMillis());
+                if(promoted!=Long.MIN_VALUE){
+                    groupPage=0;
+                    return persist(list,promoted);
+                }
+                long date=primaryDay(p,today);
+                p.edit().putLong("headingDay",date).putLong("checkedDay",today).apply();
+            }catch(JSONException e){message("تعذّر تحديث اليوم");}
+            return false;
+        }
+    }
+    static long executionDay(JSONObject row){
+        return row.optLong("scheduled")>0?row.optLong("scheduled"):row.optLong("executionDay");
+    }
     JSONArray rows() throws JSONException{
+        rollover();
         return new JSONArray(store().getString("rows","[]"));
     }
     void save(){
@@ -1673,6 +1717,7 @@ public class MainActivity extends Activity {
             SharedPreferences prefs=store();
             long today=businessDay(java.time.ZonedDateTime.now(RIYADH));
             try{
+                rollover();
                 long day=primaryDay(prefs,today);
                 prefs.edit().putLong("headingDay",day).putLong("checkedDay",today).apply();
                 return java.time.LocalDate.ofEpochDay(day);
@@ -1724,6 +1769,7 @@ public class MainActivity extends Activity {
     }
     final Runnable dayTick=new Runnable(){
         public void run(){
+            if(screen==7&&rollover())show(7);
             refreshDay();
             if(screen==7)refreshLocks();
             java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
@@ -1914,13 +1960,13 @@ public class MainActivity extends Activity {
                     JSONObject item=all.getJSONObject(j);
                     if(!visitKey(item).equals(visitKey(source)))continue;
                     if(item.optLong("modified")!=source.optLong("modified")){message("تم تحديث الزيارة، أعد المحاولة");show(7);return;}
-                    if(state!=null&&date==0&&locked(item.optLong("scheduled"),java.time.ZonedDateTime.now(RIYADH)))return;
+                    if(state!=null&&date==0&&locked(executionDay(item),java.time.ZonedDateTime.now(RIYADH)))return;
                     if(date>0&&!allowed(scheduledDay(date),java.time.LocalDate.now(RIYADH)))return;
                     if(date>0&&!fitsSchedule(all,j,date)){
                         message("الحد ٣ أيام إضافية. اختر أحد الأيام المجدولة");return;
                     }
                     if(state==null)all.put(j,new JSONObject().put("deletedId",visitKey(item)));
-                    else item.put("state",state).put("scheduled",date).put("modified",Math.max(System.currentTimeMillis(),item.optLong("modified")+1));
+                    else item.put("executionDay",0).put("state",state).put("scheduled",date).put("modified",Math.max(System.currentTimeMillis(),item.optLong("modified")+1));
                     if(persist(all))show(7);else message("تعذّر حفظ التغيير");
                     return;
                 }
@@ -1938,7 +1984,7 @@ public class MainActivity extends Activity {
                 .setPositiveButton("نعم",(dialog,which)->changeVisit(r,null,0)).show();
             return;
         }
-        if(locked(r.optLong("scheduled"),java.time.ZonedDateTime.now(RIYADH)))return;
+        if(locked(executionDay(r),java.time.ZonedDateTime.now(RIYADH)))return;
 
         new android.app.AlertDialog.Builder(this).setTitle("هل تمت الزيارة؟")
             .setMessage(r.optString("person")+"  "+r.optString("num"))
@@ -1950,7 +1996,7 @@ public class MainActivity extends Activity {
         for(int i=0;i<3;i++){
             final int idx=i;
             Button button=action(titles[i],new int[]{0xffd7f8ef,0xffe9e6ff,0xffffe6ed}[i],new int[]{0xff00674d,0xff4930b0,0xffaf2047}[i],v->visitAction(r,idx));
-            if(i==0&&r.optLong("scheduled")>0)guard(button,r.optLong("scheduled"));
+            if(i==0&&executionDay(r)>0)guard(button,executionDay(r));
             button.setTextSize(13);button.setElevation(0);button.setMinimumWidth(0);button.setMinWidth(0);
             button.setPadding(dp(6),dp(4),dp(6),dp(4));
             if(i>0)box.addView(new View(this),dp(6),1);
