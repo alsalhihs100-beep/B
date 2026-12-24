@@ -1288,7 +1288,7 @@ public class MainActivity extends Activity {
             Set<String> seen=new HashSet<>();
             for(int i=1;i+1<lines.size();i++){
                 String id=nums[i];
-                if(!id.matches("7[0-9]{6}") || seen.contains(id))continue;
+                if(!id.matches("7[0-9]{5,6}") || seen.contains(id))continue;
                 int y=lines.get(i)[0],gap=lines.get(i+1)[0]-y;
                 if(gap<12 || gap>110 || y-lines.get(i-1)[0]>100)continue;
                 String cityText=readBand(api,p,w,h,lines.get(i+1));
@@ -1592,15 +1592,16 @@ public class MainActivity extends Activity {
             viewport.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
             viewport.setFillViewport(true);viewport.setBackground(panel(WHITE,18));viewport.setClipToOutline(true);
             LinearLayout grid=column();viewport.addView(grid,-2,-2);
-            grid.addView(tableRow(new String[]{"الاسم","رقم الجوال","رقم الزيارة","المدينة","نوع الزيارة"},true),-1,-2);
+            grid.addView(tableRow(new String[]{"#","الاسم","رقم الجوال","رقم الزيارة","نوع الزيارة","المدينة"},true),-1,-2);
             for(int j=saved.length()-1;j>=0;j--){
                 JSONObject r=saved.getJSONObject(j);
-                String[] data={r.optString("person"),r.optString("phone"),r.optString("num"),r.optString("city"),r.optString("program")};
-                LinearLayout record=tableRow(data,false);
+                String[] data={r.optString("person"),r.optString("phone"),r.optString("num"),r.optString("program"),r.optString("city")};
+                LinearLayout record=tableRow(new String[]{String.valueOf(saved.length()-j),data[0],data[1],data[2],data[3],data[4]},false);
                 record.setBackgroundColor((saved.length()-j)%2==1?WHITE:0xffeef0fc);
                 record.setOnClickListener(v->{
+                    for(int k=0;k<data.length;k++)if(data[k].trim().isEmpty())data[k]="—";
                     StringBuilder detail=new StringBuilder();
-                    String[] labels={"الاسم","رقم الجوال","رقم الزيارة","المدينة","نوع الزيارة"};
+                    String[] labels={"الاسم","رقم الجوال","رقم الزيارة","نوع الزيارة","المدينة"};
                     for(int k=1;k<data.length;k++)detail.append(labels[k]).append("   ").append(data[k]).append('\n');
                     detail.append(java.text.DateFormat.getDateTimeInstance().format(new Date(r.optLong("time"))));
                     TextView content=text(detail.toString(),16,INK);content.setTextIsSelectable(true);content.setGravity(Gravity.RIGHT);
@@ -1617,14 +1618,14 @@ public class MainActivity extends Activity {
     LinearLayout tableRow(String[] data,boolean header){
         LinearLayout row=line();row.setMinimumHeight(dp(header?48:64));
         if(header)row.setBackgroundColor(INK);
-        int[] widths={126,118,98,102,146};
+        int[] widths={38,126,118,98,146,112};
         float scale=Math.max(1f,getResources().getConfiguration().fontScale);
         for(int i=0;i<data.length;i++){
             if(data[i].trim().isEmpty())data[i]="—";
             TextView cell=text(data[i],header?13:14,header?WHITE:i==4?GREEN:INK);
-            if(!header&&i>0&&i<4)cell.setTypeface(Typeface.DEFAULT);
-            if(!header&&(i==1||i==2))cell.setTextDirection(View.TEXT_DIRECTION_LTR);
-            if(i==0)cell.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+            if(!header&&i>1&&i!=4)cell.setTypeface(Typeface.DEFAULT);
+            if(!header&&(i==2||i==3))cell.setTextDirection(View.TEXT_DIRECTION_LTR);
+            if(i==1)cell.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
             cell.setPadding(dp(7),dp(11),dp(7),dp(11));
             row.addView(cell,new LinearLayout.LayoutParams(dp(Math.round(widths[i]*scale)),-2,1));
         }
@@ -1710,7 +1711,7 @@ public class MainActivity extends Activity {
                 if(d[0].isEmpty()&&d[1].isEmpty()&&d[2].isEmpty()&&d[3].isEmpty())continue;
                 if(d[0].isEmpty()){inputs.get(j)[0].setError("الاسم مطلوب");inputs.get(j)[0].requestFocus();return;}
                 String id=digits(d[2]);
-                if(!id.isEmpty()&&!id.matches("7[0-9]{6}")){inputs.get(j)[2].setError("رقم الزيارة ٧ خانات يبدأ بـ٧");inputs.get(j)[2].requestFocus();return;}
+                if(!id.isEmpty()&&!id.matches("7[0-9]{5,6}")){inputs.get(j)[2].setError("رقم الزيارة ٦ أو ٧ خانات يبدأ بـ٧");inputs.get(j)[2].requestFocus();return;}
                 if(!id.isEmpty()&&!known.add(id)){skipped++;continue;}
                 all.put(new JSONObject().put("person",d[0]).put("city",d[1]).put("phone",d[3]).put("num",id).put("program",d.length>4&&plans[2].equals(d[4])?plans[2]:plans[1]).put("time",System.currentTimeMillis()));
                 added++;
