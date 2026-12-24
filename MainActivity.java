@@ -584,10 +584,20 @@ public class MainActivity extends Activity {
             beginLink("",uri.toString(),null,code==92);
         }catch(Exception e){message("اختر ملفًا يسمح بالقراءة والكتابة");}
     }
-    boolean persist(JSONArray data){
+    boolean persist(JSONArray data){return persist(data,null);}
+    boolean persist(JSONArray data,Long override){
         synchronized(DATA){
             SharedPreferences p=store();boolean linked=!profile.isEmpty()||p.contains("account")||p.contains("doc");
-            boolean ok=p.edit().putString("rows",data.toString()).putBoolean("pending",linked).commit();
+            long today=businessDay(java.time.ZonedDateTime.now(RIYADH));
+            long day;
+            try{
+                day=override==null?primaryDay(p,today):override.longValue();
+                for(int i=0;i<data.length();i++){
+                    JSONObject r=data.getJSONObject(i);
+                    if(inPrimary(r))r.put("primaryDay",day);
+                }
+            }catch(JSONException e){return false;}
+            boolean ok=p.edit().putLong("headingDay",day).putLong("checkedDay",today).putString("rows",data.toString()).putBoolean("pending",linked).commit();
             if(ok&&linked){if(profile.isEmpty())queueCopy(false);else autoSync(false);}
             return ok;
         }
@@ -1626,18 +1636,48 @@ public class MainActivity extends Activity {
     TextView weekdayView,dateView;
     final String[] weekNames={"الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت","الأحد"};
     static final java.time.ZoneId RIYADH=java.time.ZoneId.of("Asia/Riyadh");
-    static java.time.LocalDate resolveDay(java.time.LocalDate today,long selectedOn,long selected){
-        return selectedOn==today.toEpochDay()?java.time.LocalDate.ofEpochDay(selected):today.plusDays(1);
+    static long businessDay(java.time.ZonedDateTime now){
+        java.time.ZonedDateTime local=now.withZoneSameInstant(RIYADH);
+        return local.toLocalDate().toEpochDay()+(local.toLocalTime().isBefore(java.time.LocalTime.of(23,59,59))?0:1);
+    }
+    static boolean inPrimary(JSONObject row){
+        return row!=null&&!row.has("deletedId")&&row.optLong("scheduled")==0&&completed(row)==0;
+    }
+    static long resolveDay(JSONArray entries,long today,long checked,long pinned){
+        long earliest=Long.MAX_VALUE;
+        boolean active=false;
+        for(int i=0;i<entries.length();i++){
+            JSONObject r=entries.optJSONObject(i);
+            if(!inPrimary(r))continue;
+            active=true;
+            if(r.has("primaryDay"))return r.optLong("primaryDay",today);
+            if(r.optLong("time")>0)earliest=Math.min(earliest,r.optLong("time"));
+        }
+        if(active){
+            if(pinned!=Long.MIN_VALUE)return pinned;
+            if(earliest!=Long.MAX_VALUE)return businessDay(java.time.Instant.ofEpochMilli(earliest).atZone(RIYADH));
+        }
+        return checked==today&&pinned!=Long.MIN_VALUE?pinned:today;
+    }
+    long primaryDay(SharedPreferences prefs,long today)throws JSONException{
+        return resolveDay(new JSONArray(prefs.getString("rows","[]")),today,
+            prefs.getLong("checkedDay",prefs.getLong("headingSelectedOn",Long.MIN_VALUE)),
+            prefs.getLong("headingDay",Long.MIN_VALUE));
     }
     static String displayDay(java.time.LocalDate day){
         return day.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US)
-            .withDecimalStyle(java.time.format.DecimalStyle.STANDARD.withZeroDigit('٠')));
+            .withDecimalStyle(java.time.format.DecimalStyle.STANDARD.withZeroDigit('٠'))).replace("-", "\u200e-\u200e");
     }
     java.time.LocalDate headingDate(){
-        java.time.LocalDate today=java.time.LocalDate.now(RIYADH);
-        SharedPreferences prefs=store();
-        return resolveDay(today,prefs.getLong("headingSelectedOn",Long.MIN_VALUE),
-            prefs.getLong("headingDay",today.plusDays(1).toEpochDay()));
+        synchronized(DATA){
+            SharedPreferences prefs=store();
+            long today=businessDay(java.time.ZonedDateTime.now(RIYADH));
+            try{
+                long day=primaryDay(prefs,today);
+                prefs.edit().putLong("headingDay",day).putLong("checkedDay",today).apply();
+                return java.time.LocalDate.ofEpochDay(day);
+            }catch(JSONException e){return java.time.LocalDate.ofEpochDay(today);}
+        }
     }
     void refreshDay(){
         if(screen!=7||weekdayView==null)return;
@@ -1646,18 +1686,20 @@ public class MainActivity extends Activity {
         dateView.setTextDirection(View.TEXT_DIRECTION_LTR);dateView.setText(displayDay(day));
     }
     void saveDay(java.time.LocalDate value){
-        SharedPreferences.Editor edit=store().edit();
-        if(value==null)edit.remove("headingDay").remove("headingSelectedOn");
-        else edit.putLong("headingDay",value.toEpochDay()).putLong("headingSelectedOn",java.time.LocalDate.now(RIYADH).toEpochDay());
-        edit.apply();refreshDay();
+        synchronized(DATA){
+            try{
+                long day=value==null?businessDay(java.time.ZonedDateTime.now(RIYADH)):value.toEpochDay();
+                if(persist(rows(),day))refreshDay();else message("تعذّر حفظ التاريخ");
+            }catch(JSONException e){message("تعذّر حفظ التاريخ");}
+        }
     }
     void pickWeekday(){
         java.time.LocalDate day=headingDate();
         int start=day.getDayOfWeek().getValue()-1;
         int[] selected={start};
         new android.app.AlertDialog.Builder(this).setSingleChoiceItems(weekNames,start,(dialog,i)->selected[0]=i)
-            .setPositiveButton("حفظ",(dialog,i)->saveDay(java.time.LocalDate.now(RIYADH).with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.of(selected[0]+1)))))
-            .setNeutralButton("غدًا تلقائيًا",(dialog,i)->saveDay(null)).setNegativeButton("إلغاء",null).show();
+            .setPositiveButton("حفظ",(dialog,i)->saveDay(java.time.LocalDate.now(RIYADH).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.of(selected[0]+1)))))
+            .setNeutralButton("تلقائي",(dialog,i)->saveDay(null)).setNegativeButton("إلغاء",null).show();
     }
     void pickDate(){
         java.time.LocalDate day=headingDate();
@@ -1665,7 +1707,7 @@ public class MainActivity extends Activity {
             day.getYear(),day.getMonthValue()-1,day.getDayOfMonth());
         picker.setButton(android.content.DialogInterface.BUTTON_POSITIVE,"حفظ",picker);
         picker.setButton(android.content.DialogInterface.BUTTON_NEGATIVE,"إلغاء",picker);
-        picker.setButton(android.content.DialogInterface.BUTTON_NEUTRAL,"غدًا تلقائيًا",(dialog,i)->saveDay(null));
+        picker.setButton(android.content.DialogInterface.BUTTON_NEUTRAL,"تلقائي",(dialog,i)->saveDay(null));
         picker.show();
     }
     void dayHeading(){
@@ -1687,6 +1729,7 @@ public class MainActivity extends Activity {
             java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
             if(screen>=3&&screen<=6)show(screen);
             java.time.ZonedDateTime boundary=now.toLocalDate().atTime(23,59).atZone(RIYADH);
+            if(!now.isBefore(boundary))boundary=now.toLocalDate().atTime(23,59,59).atZone(RIYADH);
             if(!now.isBefore(boundary))boundary=now.toLocalDate().plusDays(1).atStartOfDay(RIYADH);
             long delay=java.time.Duration.between(now,boundary).toMillis();
             getWindow().getDecorView().postDelayed(this,delay+50);
