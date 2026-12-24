@@ -74,7 +74,7 @@ public class MainActivity extends Activity {
         }
     }
     final String[] draft={"","","",""};
-    int choice;
+    int choice=1;
     EditText[] fields=new EditText[4];
     
     static final int NIGHT=0xff0c182c, PALE=0xfff5f4f0, GOLD=0xffc6f1ef;
@@ -84,7 +84,8 @@ public class MainActivity extends Activity {
         if(screen==7&&!inputs.isEmpty()){
             drafts.clear();
             for(EditText[] fields:inputs){
-                String[] r=new String[4];
+                String[] r=new String[5];
+                r[4]=plans[2].equals(fields[0].getTag())?plans[2]:plans[1];
                 for(int i=0;i<4;i++)r[i]=fields[i].getText().toString().trim();
                 drafts.add(r);
             }
@@ -103,7 +104,7 @@ public class MainActivity extends Activity {
             laptop=saved.getBoolean("laptop",true);if(saved.getStringArray("blocks")!=null)blocks=saved.getStringArray("blocks");
             for(int i=0;i<saved.getInt("count");i++)drafts.add(saved.getStringArray("s"+i));
             for(int i=0;i<4;i++)draft[i]=saved.getString("f"+i,"");
-            choice=saved.getInt("choice");
+            choice=saved.getInt("choice")==2?2:1;
             libraryOrigin=saved.getInt("origin",2);
         }
 
@@ -279,13 +280,13 @@ public class MainActivity extends Activity {
         for(int n=1;n<=2;n++){
             final int idx=n;
             Button b=chips[n]=action(plans[n],WHITE,INK,v->{
-                choice=choice==idx?0:idx;paintPlans(chips);
+                choice=idx;paintPlans(chips,choice);
             });
             b.setTextSize(14);b.setMinWidth(0);b.setMinimumWidth(0);b.setElevation(0);
             if(n==2)selectors.addView(new View(this),dp(10),1);
             selectors.addView(b,new LinearLayout.LayoutParams(0,-2,1));
         }
-        paintPlans(chips);add(selectors,-1,17);
+        paintPlans(chips,choice);add(selectors,-1,17);
         body.addView(new View(this),new LinearLayout.LayoutParams(1,0,1));
         Button saveButton=action("حفظ",GREEN,WHITE,v->save());
         GradientDrawable fill=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff4543dc,0xff7252ec});
@@ -301,11 +302,11 @@ public class MainActivity extends Activity {
         }
         add(nav,58,10);
     }
-    void paintPlans(Button[] chips){
+    void paintPlans(Button[] chips,int selectedPlan){
         for(int n=1;n<=2;n++){
-            boolean selected=choice==n;
+            boolean selected=selectedPlan==n;
             chips[n].setBackground(panel(selected?INK:0xffe5e7f8,24));chips[n].setTextColor(selected?WHITE:INK);
-            chips[n].setSelected(selected);chips[n].setText((selected?"✓  ":"")+plans[n]);
+            chips[n].setSelected(selected);chips[n].setText(plans[n]);
         }
     }
     static final Object DATA=new Object();
@@ -323,7 +324,7 @@ public class MainActivity extends Activity {
     }
     void openProfile(String email){
         if(!profile.equalsIgnoreCase(email)){
-            Arrays.fill(draft,"");choice=0;drafts.clear();inputs.clear();blocks=new String[]{"",""};
+            Arrays.fill(draft,"");choice=1;drafts.clear();inputs.clear();blocks=new String[]{"",""};
             upper=null;lower=null;
         }
         profile=email;
@@ -678,7 +679,7 @@ public class MainActivity extends Activity {
             all.put(row);
             if(persist(all)){
                 for(EditText f:fields)f.setText("");
-                choice=0;
+                choice=1;
                 show(2);return;
             }}
         }catch(JSONException ignored){}
@@ -1587,40 +1588,47 @@ public class MainActivity extends Activity {
         renderDraft();
         try{
             JSONArray saved=rows();
-            if(saved.length()==0){
-                TextView blank=text("لا توجد زيارات",17,0xff76748b);
-                add(mark(),72,54);add(blank,-1,14);return;
-            }
-            TextView count=text("السجل   ·   "+saved.length(),15,SLATE);count.setGravity(Gravity.RIGHT);add(count,-1,14);
+            HorizontalScrollView viewport=new HorizontalScrollView(this);
+            viewport.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            viewport.setFillViewport(true);viewport.setBackground(panel(WHITE,18));viewport.setClipToOutline(true);
+            LinearLayout grid=column();viewport.addView(grid,-2,-2);
+            grid.addView(tableRow(new String[]{"الاسم","رقم الجوال","رقم الزيارة","المدينة","نوع الزيارة"},true),-1,-2);
             for(int j=saved.length()-1;j>=0;j--){
                 JSONObject r=saved.getJSONObject(j);
-                String name=r.optString("person").trim(),city=r.optString("city"),id=r.optString("num");
-                LinearLayout row=line();row.setPadding(dp(14),dp(14),dp(14),dp(14));
-                row.setBackground(panel(WHITE,21));
-                int[] colors={0xffe6e4ff,0xffdce9ed,0xfff4dfd1,0xffe7eaf2};
-                TextView avatar=text(name.isEmpty()?"•":name.substring(0,1),21,INK);
-                avatar.setBackground(panel(colors[j%4],16));row.addView(avatar,dp(48),dp(48));
-                LinearLayout words=new LinearLayout(this);words.setOrientation(LinearLayout.VERTICAL);words.setPadding(dp(9),0,dp(12),0);
-                TextView title=text(name,17,INK);title.setGravity(Gravity.RIGHT);words.addView(title);
-                if(!city.isEmpty()){
-                    TextView place=text(city,14,0xff76748b);place.setTypeface(Typeface.DEFAULT);place.setGravity(Gravity.RIGHT);words.addView(place);
-                }
-                row.addView(words,new LinearLayout.LayoutParams(0,-2,1));
-                if(!id.isEmpty()){
-                    TextView number=text(id,13,GREEN);number.setPadding(dp(6),dp(5),dp(6),dp(5));number.setBackground(panel(PALE,9));number.setMaxWidth(dp(98));row.addView(number);
-                }
-                add(row,-1,9);
-                LinearLayout detail=new LinearLayout(this);detail.setOrientation(LinearLayout.VERTICAL);
-                for(String key:new String[]{"phone","program","time"}){
-                    String value=key.equals("time")?java.text.DateFormat.getDateTimeInstance().format(new Date(r.optLong("time"))):r.optString(key);
-                    if(!value.isEmpty()){
-                        TextView field=text(value,15,INK);field.setPadding(0,dp(6),0,dp(6));field.setTextIsSelectable(true);detail.addView(field);
-                    }
-                }
-                detail.setVisibility(View.GONE);add(detail,-1,0);
-                row.setOnClickListener(v->detail.setVisibility(detail.getVisibility()==View.GONE?View.VISIBLE:View.GONE));
+                String[] data={r.optString("person"),r.optString("phone"),r.optString("num"),r.optString("city"),r.optString("program")};
+                LinearLayout record=tableRow(data,false);
+                record.setBackgroundColor((saved.length()-j)%2==1?WHITE:0xffeef0fc);
+                record.setOnClickListener(v->{
+                    StringBuilder detail=new StringBuilder();
+                    String[] labels={"الاسم","رقم الجوال","رقم الزيارة","المدينة","نوع الزيارة"};
+                    for(int k=1;k<data.length;k++)detail.append(labels[k]).append("   ").append(data[k]).append('\n');
+                    detail.append(java.text.DateFormat.getDateTimeInstance().format(new Date(r.optLong("time"))));
+                    TextView content=text(detail.toString(),16,INK);content.setTextIsSelectable(true);content.setGravity(Gravity.RIGHT);
+                    content.setPadding(dp(22),dp(14),dp(22),dp(12));content.setLineSpacing(dp(8),1);
+                    new android.app.AlertDialog.Builder(this).setTitle(data[0]).setView(content).setPositiveButton("إغلاق",null).show();
+                });
+                grid.addView(record,-1,-2);
             }
+            add(viewport,-1,16);
+            viewport.post(()->viewport.scrollTo(Math.max(0,grid.getWidth()-viewport.getWidth()),0));
+            if(saved.length()==0)add(text("لا توجد زيارات",15,SLATE),-1,30);
         }catch(JSONException e){note.setText("تعذّر عرض السجل");}
+    }
+    LinearLayout tableRow(String[] data,boolean header){
+        LinearLayout row=line();row.setMinimumHeight(dp(header?48:64));
+        if(header)row.setBackgroundColor(INK);
+        int[] widths={126,118,98,102,146};
+        float scale=Math.max(1f,getResources().getConfiguration().fontScale);
+        for(int i=0;i<data.length;i++){
+            if(data[i].trim().isEmpty())data[i]="—";
+            TextView cell=text(data[i],header?13:14,header?WHITE:i==4?GREEN:INK);
+            if(!header&&i>0&&i<4)cell.setTypeface(Typeface.DEFAULT);
+            if(!header&&(i==1||i==2))cell.setTextDirection(View.TEXT_DIRECTION_LTR);
+            if(i==0)cell.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+            cell.setPadding(dp(7),dp(11),dp(7),dp(11));
+            row.addView(cell,new LinearLayout.LayoutParams(dp(Math.round(widths[i]*scale)),-2,1));
+        }
+        return row;
     }
     LinearLayout line(){
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1667,6 +1675,19 @@ public class MainActivity extends Activity {
             EditText[] cells=new EditText[4];inputs.add(cells);
             LinearLayout card=recordCard(draftArea,drafts.size()>1?inputs.size():0);
             pairs(card,data,cells);
+            LinearLayout options=line();Button[] optionsById=new Button[3];
+            int current=data.length>4&&plans[2].equals(data[4])?2:1;
+            cells[0].setTag(plans[current]);
+            for(int n=1;n<=2;n++){
+                final int idx=n;
+                Button option=optionsById[n]=action(plans[n],WHITE,INK,v->{
+                    cells[0].setTag(plans[idx]);paintPlans(optionsById,idx);
+                });
+                option.setMinWidth(0);option.setMinimumWidth(0);option.setTextSize(13);
+                if(n==2)options.addView(new View(this),dp(6),1);
+                options.addView(option,new LinearLayout.LayoutParams(0,-2,1));
+            }
+            paintPlans(optionsById,current);card.addView(options,-1,-2);
             if(drafts.size()>1){
                 Button remove=action("استبعاد",PALE,INK,v->{
                     if(reading)return;
@@ -1691,7 +1712,7 @@ public class MainActivity extends Activity {
                 String id=digits(d[2]);
                 if(!id.isEmpty()&&!id.matches("7[0-9]{6}")){inputs.get(j)[2].setError("رقم الزيارة ٧ خانات يبدأ بـ٧");inputs.get(j)[2].requestFocus();return;}
                 if(!id.isEmpty()&&!known.add(id)){skipped++;continue;}
-                all.put(new JSONObject().put("person",d[0]).put("city",d[1]).put("phone",d[3]).put("num",id).put("time",System.currentTimeMillis()));
+                all.put(new JSONObject().put("person",d[0]).put("city",d[1]).put("phone",d[3]).put("num",id).put("program",d.length>4&&plans[2].equals(d[4])?plans[2]:plans[1]).put("time",System.currentTimeMillis()));
                 added++;
             }
             if(added==0){note.setText(skipped>0?"أرقام الزيارات محفوظة مسبقًا":"أدخل بيانات الزيارة");return;}
