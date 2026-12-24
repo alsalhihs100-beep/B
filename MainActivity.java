@@ -339,7 +339,7 @@ public class MainActivity extends Activity {
                 }catch(IOException ignored){}
                 com.googlecode.tesseract.android.TessBaseAPI api=new com.googlecode.tesseract.android.TessBaseAPI();
                 try{
-                    if(!api.init(prepareModels(this).getAbsolutePath()+"/","ara+eng"))throw new IOException();
+                    if(!api.init(prepareModels(this).getAbsolutePath()+"/","ara_best+eng"))throw new IOException();
                     api.setPageSegMode(6);api.setImage(page);recognized=api.getUTF8Text();
                     if(recognized==null||recognized.trim().isEmpty()){api.setPageSegMode(11);recognized=api.getUTF8Text();}
                 }finally{api.recycle();page.recycle();}
@@ -1464,7 +1464,7 @@ public class MainActivity extends Activity {
     }
     static synchronized File prepareModels(android.content.Context context) throws IOException{
         File base=new File(context.getFilesDir(),"ocr4"),dir=new File(base,"tessdata");dir.mkdirs();
-        for(String lang:new String[]{"ara","eng"}){
+        for(String lang:new String[]{"ara","eng","ara_best"}){
             File model=new File(dir,lang+".traineddata");
             if(!model.exists()){
                 File temp=new File(dir,lang+".tmp");
@@ -1600,7 +1600,7 @@ public class MainActivity extends Activity {
         return result;
     }
     static String[] readContact(com.googlecode.tesseract.android.TessBaseAPI api,Bitmap original,File base)throws IOException{
-        if(!api.init(base.getAbsolutePath()+"/","ara+eng"))throw new IOException();
+        if(!api.init(base.getAbsolutePath()+"/","ara_best+eng"))throw new IOException();
         String[] best=null;int rank=-1;
         for(int pass=0;pass<2;pass++){
             Bitmap page=original;
@@ -1660,7 +1660,7 @@ public class MainActivity extends Activity {
             if(!api.init(dir,"eng"))throw new IOException();
             String[] nums=new String[lines.size()];
             for(int i=0;i<lines.size();i++)nums[i]=digits(readBand(api,p,w,h,lines.get(i)));
-            if(!api.init(dir,"ara"))throw new IOException();
+            if(!api.init(dir,"ara_best"))throw new IOException();
             Set<String> seen=new HashSet<>();
             for(int i=1;i+1<lines.size();i++){
                 String id=nums[i];
@@ -1751,7 +1751,7 @@ public class MainActivity extends Activity {
     void readScreen(Bitmap bitmap,File base,String[] result)throws IOException{
         com.googlecode.tesseract.android.TessBaseAPI api=new com.googlecode.tesseract.android.TessBaseAPI();
         try{
-            if(!api.init(base.getAbsolutePath()+"/","ara+eng"))throw new IOException();
+            if(!api.init(base.getAbsolutePath()+"/","ara_best+eng"))throw new IOException();
             int w=bitmap.getWidth(),h=bitmap.getHeight();
             int cut=Math.max(1,Math.min(h-1,Math.round(h*split)));
             for(int n=0;n<2;n++){

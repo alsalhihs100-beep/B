@@ -43,6 +43,9 @@ jobs:
           cp MainActivity.java src/sa/mosaedi/visits/
           cp build/ocr.aar .
           cp -r build/assets models
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/ara.traineddata -o models/ara_best.traineddata
+          test "$(stat -c%s models/ara_best.traineddata)" -gt "$(stat -c%s models/ara.traineddata)"
+          sha256sum models/ara_best.traineddata
           gradle --no-daemon assembleRelease
           cp build/outputs/apk/release/*unsigned.apk build/signing-input.bin
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" build/apksigner.jar
