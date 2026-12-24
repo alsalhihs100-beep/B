@@ -1576,14 +1576,67 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(68),dp(68),Gravity.BOTTOM|Gravity.LEFT);
         pos.setMargins(dp(22),0,0,dp(24));root.addView(plus,pos);
     }
+    TextView weekdayView,dateView;
+    final String[] weekNames={"الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت","الأحد"};
+    java.time.LocalDate headingDate(){
+        long fallback=java.time.LocalDate.now().plusDays(1).toEpochDay();
+        return java.time.LocalDate.ofEpochDay(store().getLong("headingDay",fallback));
+    }
+    void refreshDay(){
+        if(screen!=7||weekdayView==null)return;
+        java.time.LocalDate day=headingDate();
+        weekdayView.setText(weekNames[day.getDayOfWeek().getValue()-1]);
+        dateView.setText(day.format(java.time.format.DateTimeFormatter.ofPattern("d-M-uuuu",Locale.US)));
+    }
+    void saveDay(java.time.LocalDate value){
+        SharedPreferences.Editor edit=store().edit();
+        if(value==null)edit.remove("headingDay");else edit.putLong("headingDay",value.toEpochDay());
+        edit.apply();refreshDay();
+    }
+    void pickWeekday(){
+        java.time.LocalDate day=headingDate();
+        int start=day.getDayOfWeek().getValue()-1;
+        int[] selected={start};
+        new android.app.AlertDialog.Builder(this).setSingleChoiceItems(weekNames,start,(dialog,i)->selected[0]=i)
+            .setPositiveButton("حفظ",(dialog,i)->saveDay(day.plusDays((selected[0]-start+7)%7)))
+            .setNeutralButton("غدًا تلقائيًا",(dialog,i)->saveDay(null)).setNegativeButton("إلغاء",null).show();
+    }
+    void pickDate(){
+        java.time.LocalDate day=headingDate();
+        android.app.DatePickerDialog picker=new android.app.DatePickerDialog(this,(v,y,m,d)->saveDay(java.time.LocalDate.of(y,m+1,d)),
+            day.getYear(),day.getMonthValue()-1,day.getDayOfMonth());
+        picker.setButton(android.content.DialogInterface.BUTTON_POSITIVE,"حفظ",picker);
+        picker.setButton(android.content.DialogInterface.BUTTON_NEGATIVE,"إلغاء",picker);
+        picker.setButton(android.content.DialogInterface.BUTTON_NEUTRAL,"غدًا تلقائيًا",(dialog,i)->saveDay(null));
+        picker.show();
+    }
+    void dayHeading(){
+        LinearLayout bar=line();bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.addView(text("زيارات يوم",15,INK),-2,-2);
+        weekdayView=text("",16,GREEN);dateView=text("",15,INK);
+        dateView.setTextDirection(View.TEXT_DIRECTION_LTR);
+        dateView.setPadding(dp(10),0,dp(10),0);dateView.setBackground(panel(WHITE,16));
+        bar.addView(weekdayView,new LinearLayout.LayoutParams(0,-1,1));
+        bar.addView(dateView,-2,dp(48));
+        weekdayView.setOnLongClickListener(v->{pickWeekday();return true;});
+        dateView.setOnLongClickListener(v->{pickDate();return true;});
+        add(bar,56,14);refreshDay();
+    }
+    final Runnable dayTick=new Runnable(){
+        public void run(){
+            refreshDay();
+            java.time.ZonedDateTime now=java.time.ZonedDateTime.now();
+            long delay=java.time.Duration.between(now,now.toLocalDate().plusDays(1).atStartOfDay(now.getZone())).toMillis();
+            getWindow().getDecorView().postDelayed(this,delay+1000);
+        }
+    };
+    @Override protected void onResume(){super.onResume();dayTick.run();}
+    @Override protected void onPause(){getWindow().getDecorView().removeCallbacks(dayTick);super.onPause();}
     void scanTable(){
-        LinearLayout tools=line();
-        cameraButton=glyph(0,"تصوير",NIGHT,v->pickSource(true));cameraButton.setBackground(panel(GOLD,18));
-        tools.addView(cameraButton,new LinearLayout.LayoutParams(0,-1,1));
-        tools.addView(new View(this),dp(10),1);
-        View gallery=glyph(1,"استيراد صورة أو فيديو أو ملف",WHITE,v->pickSource(false));
-        gallery.setBackground(panel(GREEN,18));tools.addView(gallery,new LinearLayout.LayoutParams(0,-1,1));
-        add(tools,62,14);
+        cameraButton=glyph(0,"تصوير، اضغط مطولًا للاستيراد",NIGHT,v->pickSource(true));
+        cameraButton.setBackground(panel(GOLD,20));
+        cameraButton.setOnLongClickListener(v->{pickSource(false);return true;});
+        add(cameraButton,62,14);
         note=text("",14,GREEN);note.setPadding(0,0,0,0);note.setIncludeFontPadding(false);add(note,-1,0);
         reviewPanel();
         draftArea=new LinearLayout(this);draftArea.setOrientation(LinearLayout.VERTICAL);add(draftArea,-1,0);
@@ -1591,15 +1644,16 @@ public class MainActivity extends Activity {
         renderDraft();
         try{
             JSONArray saved=rows();
+            dayHeading();
             HorizontalScrollView viewport=new HorizontalScrollView(this);
             viewport.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
             viewport.setFillViewport(true);viewport.setBackground(panel(WHITE,18));viewport.setClipToOutline(true);
             LinearLayout grid=column();viewport.addView(grid,-2,-2);
-            grid.addView(tableRow(new String[]{"#","الاسم","رقم الجوال","رقم الزيارة","نوع الزيارة","المدينة","الإجراءات"},true),-1,-2);
+            grid.addView(tableRow(new String[]{"#","الاسم","المدينة","رقم الجوال","رقم الزيارة","نوع الزيارة","الإجراءات"},true),-1,-2);
             for(int j=saved.length()-1;j>=0;j--){
                 JSONObject r=saved.getJSONObject(j);
                 String[] data={r.optString("person"),r.optString("phone"),r.optString("num"),r.optString("program"),r.optString("city")};
-                LinearLayout record=tableRow(new String[]{String.valueOf(saved.length()-j),data[0]+(stateOf(r).isEmpty()?"":"\n"+stateOf(r)),data[1],data[2],data[3],data[4]},false);
+                LinearLayout record=tableRow(new String[]{String.valueOf(saved.length()-j),data[0]+(stateOf(r).isEmpty()?"":"\n"+stateOf(r)),data[4],data[1],data[2],data[3]},false);
                 record.addView(visitButtons(r),new LinearLayout.LayoutParams(dp(Math.round(276*Math.max(1f,getResources().getConfiguration().fontScale))),-2,1));
                 record.setBackgroundColor((saved.length()-j)%2==1?WHITE:0xffeef0fc);
                 record.setOnClickListener(v->{
@@ -1615,7 +1669,7 @@ public class MainActivity extends Activity {
                 });
                 grid.addView(record,-1,-2);
             }
-            add(viewport,-1,16);
+            add(viewport,-1,8);
             viewport.post(()->viewport.scrollTo(Math.max(0,grid.getWidth()-viewport.getWidth()),0));
             if(saved.length()==0)add(text("لا توجد زيارات",15,SLATE),-1,30);
         }catch(JSONException e){note.setText("تعذّر عرض السجل");}
@@ -1672,13 +1726,33 @@ public class MainActivity extends Activity {
     LinearLayout tableRow(String[] data,boolean header){
         LinearLayout row=line();row.setMinimumHeight(dp(header?48:64));
         if(header)row.setBackgroundColor(INK);
-        int[] widths={38,126,118,98,146,112,276};
+        int[] widths={32,110,82,144,98,146,276};
         float scale=Math.max(1f,getResources().getConfiguration().fontScale);
         for(int i=0;i<data.length;i++){
             if(data[i].trim().isEmpty())data[i]="—";
-            TextView cell=text(data[i],header?13:14,header?WHITE:i==4?GREEN:INK);
-            if(!header&&i>1&&i!=4)cell.setTypeface(Typeface.DEFAULT);
-            if(!header&&(i==2||i==3))cell.setTextDirection(View.TEXT_DIRECTION_LTR);
+            TextView cell=text(data[i],header?13:14,header?WHITE:i==5?GREEN:INK);
+            if(!header&&i>1&&i!=5)cell.setTypeface(Typeface.DEFAULT);
+            if(!header&&(i==3||i==4)){
+                cell.setTextDirection(View.TEXT_DIRECTION_LTR);
+                cell.setSingleLine(true);
+                cell.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            }
+            if(!header&&i==3&&!"—".equals(data[i])){
+                String phone=data[i].trim();
+                cell.setTextColor(GREEN);cell.setMinHeight(dp(54));
+                cell.setContentDescription("نسخ رقم الجوال "+phone);
+                cell.setOnClickListener(v->{
+                    ClipboardManager clip=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                    android.content.ClipData copy=android.content.ClipData.newPlainText("رقم الجوال",phone);
+                    if(android.os.Build.VERSION.SDK_INT>=33){
+                        android.os.PersistableBundle flags=new android.os.PersistableBundle();
+                        flags.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE,true);
+                        copy.getDescription().setExtras(flags);
+                    }
+                    clip.setPrimaryClip(copy);
+                    if(android.os.Build.VERSION.SDK_INT<33)Toast.makeText(this,"تم النسخ",Toast.LENGTH_SHORT).show();
+                });
+            }
             if(i==1)cell.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
             cell.setPadding(dp(7),dp(11),dp(7),dp(11));
             row.addView(cell,new LinearLayout.LayoutParams(dp(Math.round(widths[i]*scale)),-2,1));
