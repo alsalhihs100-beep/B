@@ -597,7 +597,12 @@ public class MainActivity extends Activity {
                     if(inPrimary(r))r.put("primaryDay",day);
                 }
             }catch(JSONException e){return false;}
-            boolean ok=p.edit().putLong("headingDay",day).putLong("checkedDay",today).putString("rows",data.toString()).putBoolean("pending",linked).commit();
+            boolean active=false;
+            for(int i=0;i<data.length();i++)if(inPrimary(data.optJSONObject(i))){active=true;break;}
+            SharedPreferences.Editor update=p.edit();
+            if(active||override!=null)update.remove("emptyManualOn").remove("emptyManualDate");
+            if(!active&&override!=null)update.putLong("emptyManualOn",today).putLong("emptyManualDate",day);
+            boolean ok=update.putLong("headingDay",day).putLong("checkedDay",today).putString("rows",data.toString()).putBoolean("pending",linked).commit();
             if(ok&&linked){if(profile.isEmpty())queueCopy(false);else autoSync(false);}
             return ok;
         }
@@ -1701,12 +1706,19 @@ public class MainActivity extends Activity {
             if(pinned!=Long.MIN_VALUE)return pinned;
             if(earliest!=Long.MAX_VALUE)return businessDay(java.time.Instant.ofEpochMilli(earliest).atZone(RIYADH));
         }
-        return checked==today&&pinned!=Long.MIN_VALUE?pinned:today;
+        return today;
+    }
+    static long selectedDay(JSONArray entries,long today,long automatic,long manualOn,long manualDate){
+        if(manualOn!=today)return automatic;
+        for(int i=0;i<entries.length();i++)if(inPrimary(entries.optJSONObject(i)))return automatic;
+        return manualDate;
     }
     long primaryDay(SharedPreferences prefs,long today)throws JSONException{
-        return resolveDay(new JSONArray(prefs.getString("rows","[]")),today,
+        JSONArray entries=new JSONArray(prefs.getString("rows","[]"));
+        long automatic=resolveDay(entries,today,
             prefs.getLong("checkedDay",prefs.getLong("headingSelectedOn",Long.MIN_VALUE)),
             prefs.getLong("headingDay",Long.MIN_VALUE));
+        return selectedDay(entries,today,automatic,prefs.getLong("emptyManualOn",Long.MIN_VALUE),prefs.getLong("emptyManualDate",today));
     }
     static String displayDay(java.time.LocalDate day){
         return day.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US)
