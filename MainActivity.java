@@ -138,13 +138,18 @@ public class MainActivity extends Activity {
             cover(root);
             return;
         }
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(page==2);
+        ScrollView scroll=page==2?new EntryScroll():new ScrollView(this);scroll.setFillViewport(page==2);
         scroll.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{0xffe3e6ff,0xfff6f7fc,0xffe2f4f7}));
         root.addView(scroll);
         body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(0,0,0,dp(32));scroll.addView(body);
         body.setFocusableInTouchMode(true);
         body.setPadding(dp(19),dp(14),dp(19),dp(page==7?115:16));
+        if(page==2){
+            FrameLayout handle=new FrameLayout(this);View grip=new View(this);
+            grip.setBackground(panel(0xffa6aecb,3));handle.addView(grip,new FrameLayout.LayoutParams(dp(42),dp(5),Gravity.CENTER));
+            handle.setContentDescription("تصغير نموذج الزيارة");handle.setOnClickListener(v->minimizeForm());add(handle,26,0);
+        }
         banner(page);
         LinearLayout sheet=body;
         if(page==2){
@@ -163,21 +168,45 @@ public class MainActivity extends Activity {
             }
         }else if(page==7){scanTable();dock(root);}else list(page-4);
         if(expanding){
-            sheet.setPivotX(dp(42));sheet.setPivotY(dp(470));
-            sheet.setScaleX(.18f);sheet.setScaleY(.18f);sheet.setAlpha(0);
-            sheet.animate().scaleX(1).scaleY(1).alpha(1).setDuration(240).start();
+            sheet.setTranslationY(getResources().getDisplayMetrics().heightPixels);
+            sheet.animate().translationY(0).setDuration(260).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
             return;
         }
         body.setAlpha(0);body.setTranslationY(dp(9));
         body.animate().alpha(1).translationY(0).setDuration(200).start();
+    }
+    class EntryScroll extends ScrollView {
+        float downX,downY;boolean eligible,dragging;
+        EntryScroll(){super(MainActivity.this);}
+        public boolean dispatchTouchEvent(MotionEvent event){
+            int action=event.getActionMasked();
+            float distance=event.getY()-downY;
+            if(action==MotionEvent.ACTION_DOWN){
+                downX=event.getX();downY=event.getY();eligible=getScrollY()==0;dragging=false;
+            }else if(action==MotionEvent.ACTION_MOVE&&eligible&&!dragging){
+                if(distance< -dp(10)||Math.abs(event.getX()-downX)>dp(24))eligible=false;
+                else if(distance>dp(14)){
+                    MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);cancel.recycle();dragging=true;body.animate().cancel();body.setAlpha(1);
+                }
+            }
+            if(dragging){
+                if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+                    dragging=false;
+                    if(action==MotionEvent.ACTION_UP&&distance>=dp(80))minimizeForm();
+                    else body.animate().translationY(0).setDuration(150).start();
+                }else body.setTranslationY(Math.max(0,distance)*.8f);
+                return true;
+            }
+            return super.dispatchTouchEvent(event);
+        }
     }
     void minimizeForm(){
         if(screen!=2)return;
         final LinearLayout sheet=body;
         View focused=getCurrentFocus();
         if(focused!=null)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focused.getWindowToken(),0);
-        sheet.setPivotX(dp(45));sheet.setPivotY(sheet.getHeight());
-        sheet.animate().scaleX(.12f).scaleY(.12f).alpha(0).setDuration(175)
+        sheet.animate().translationY(getResources().getDisplayMetrics().heightPixels).setDuration(200)
             .withEndAction(()->{if(screen==2 && body==sheet)show(7);}).start();
     }
     GradientDrawable fieldBox(boolean focus){
@@ -242,7 +271,8 @@ public class MainActivity extends Activity {
             top.addView(user,dp(48),dp(48));refreshStatus();
             top.addView(new View(this),dp(10),1);
         }
-        View back=page==7?glyph(4,"مكتبتي",INK,v->{if(!reading)show(3);}):page==2?glyph(11,"تصغير",INK,v->minimizeForm()):glyph(3,"رجوع",INK,v->onBackPressed());
+        if(page==2){add(top,60,0);return;}
+        View back=page==7?glyph(4,"مكتبتي",INK,v->{if(!reading)show(3);}):glyph(3,"رجوع",INK,v->onBackPressed());
         back.setBackground(panel(WHITE,24));top.addView(back,dp(48),dp(48));add(top,66,0);
     }
     void form(){
@@ -478,7 +508,7 @@ public class MainActivity extends Activity {
         boolean repeat=again;again=false;
         if(success){
             status("تمت المزامنة ✓");
-            if(screen==7&&!reading&&drafts.isEmpty())show(7);
+            if(screen==7&&!reading&&drafts.isEmpty())show(7);else if(screen>=3&&screen<=6)show(screen);
             if(repeat)autoSync(false);
         }else{
             status(denied?"السماح لـ Drive مطلوب":"محفوظ محليًا • تعذّرت المزامنة");
@@ -594,16 +624,23 @@ public class MainActivity extends Activity {
             return readAll(conn.getInputStream());
         }finally{conn.disconnect();}
     }
-    static String visitKey(JSONObject v)throws JSONException{return v.getLong("time")+"|"+v.getString("person")+"|"+v.optString("num")+"|"+v.optString("phone")+"|"+v.optString("city")+"|"+v.optString("program");}
+    static String visitKey(JSONObject v)throws JSONException{
+        if(v.has("deletedId"))return v.getString("deletedId");
+        String key=v.getLong("time")+"|"+v.getString("person")+"|"+v.optString("num")+"|"+v.optString("phone")+"|"+v.optString("city")+"|"+v.optString("program");
+        try{
+            byte[] bytes=java.security.MessageDigest.getInstance("SHA-256").digest(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return java.util.Base64.getEncoder().encodeToString(bytes);
+        }catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
+    }
     static JSONArray merge(JSONArray local,JSONArray remote)throws JSONException{
         JSONArray joined=new JSONArray();Map<String,Integer> positions=new HashMap<>();
         for(JSONArray arr:new JSONArray[]{local,remote})for(int i=0;i<arr.length();i++){
             JSONObject v=arr.getJSONObject(i);
-            if(v.getLong("time")<=0||v.getString("person").trim().isEmpty())throw new JSONException("Invalid record");
+            if(!v.has("deletedId")&&(v.getLong("time")<=0||v.getString("person").trim().isEmpty()))throw new JSONException("Invalid record");
             String key=visitKey(v);
             Integer pos=positions.get(key);
             if(pos==null||arr==local){positions.put(key,joined.length());joined.put(v);}
-            else if(v.optLong("modified")>joined.getJSONObject(pos).optLong("modified"))joined.put(pos,v);
+            else if(v.has("deletedId")||(!joined.getJSONObject(pos).has("deletedId")&&v.optLong("modified")>joined.getJSONObject(pos).optLong("modified")))joined.put(pos,v);
         }
         return joined;
     }
@@ -688,26 +725,36 @@ public class MainActivity extends Activity {
         }catch(JSONException ignored){}
         Toast.makeText(this,"تعذّر حفظ",Toast.LENGTH_LONG).show();
     }
+    static long completed(JSONObject row){
+        return "منفّذة".equals(row.optString("state"))?row.optLong("modified",row.optLong("time")):0;
+    }
+    static boolean belongs(JSONObject row,int period,java.time.ZonedDateTime now){
+        long stamp=completed(row);
+        if(stamp<=0)return false;
+        java.time.LocalDate date=java.time.Instant.ofEpochMilli(stamp).atZone(RIYADH).toLocalDate();
+        java.time.LocalDate today=now.toLocalDate();
+        boolean rolled=now.getHour()==23&&now.getMinute()==59;
+        if(period==0)return date.equals(today)&&!rolled;
+        if(period==1){
+            java.time.LocalDate end=rolled?today:today.minusDays(1);
+            return !date.isAfter(end)&&date.isAfter(end.minusDays(7));
+        }
+        return java.time.YearMonth.from(date).equals(java.time.YearMonth.from(today));
+    }
     int total(int period){
-        Calendar c=Calendar.getInstance();
-        c.set(Calendar.HOUR_OF_DAY,0);c.set(Calendar.MINUTE,0);c.set(Calendar.SECOND,0);c.set(Calendar.MILLISECOND,0);
-        if(period==1)c.add(Calendar.DATE,1-c.get(Calendar.DAY_OF_WEEK));
-        if(period==2)c.set(Calendar.DATE,1);
-        int n=0;try{JSONArray all=rows();for(int i=0;i<all.length();i++)if(all.getJSONObject(i).getLong("time")>=c.getTimeInMillis())n++;}catch(JSONException ignored){}
-        return n;
+        java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
+        int count=0;
+        try{JSONArray all=rows();for(int i=0;i<all.length();i++)if(belongs(all.getJSONObject(i),period,now))count++;}catch(JSONException ignored){}
+        return count;
     }
     void list(int period){
-        Calendar start=Calendar.getInstance();
-        start.set(Calendar.HOUR_OF_DAY,0);start.set(Calendar.MINUTE,0);
-        start.set(Calendar.SECOND,0);start.set(Calendar.MILLISECOND,0);
-        if(period==1)start.add(Calendar.DATE,1-start.get(Calendar.DAY_OF_WEEK));
-        if(period==2)start.set(Calendar.DAY_OF_MONTH,1);
+        java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
         try{
             JSONArray all=rows(); int count=0;
             TreeMap<Long,List<String>> sorted=new TreeMap<>(Collections.reverseOrder());
             for(int i=0;i<all.length();i++){
-                JSONObject r=all.getJSONObject(i); long time=r.getLong("time");
-                if(time<start.getTimeInMillis()||time>System.currentTimeMillis())continue;
+                JSONObject r=all.getJSONObject(i); long time=completed(r);
+                if(!belongs(r,period,now))continue;
                 String s=r.optString("person")+(stateOf(r).isEmpty()?"":"  ·  "+stateOf(r));
                 for(String k:new String[]{"city","phone","num","program"})
                     if(!r.optString(k).isEmpty())s+="\n"+(k.equals("num")?"رقم الزيارة  ":k.equals("city")?"المدينة  ":k.equals("phone")?"الجوال  ":"البرنامج  ")+r.optString(k);
@@ -1637,8 +1684,11 @@ public class MainActivity extends Activity {
         public void run(){
             refreshDay();
             java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
-            long delay=java.time.Duration.between(now,now.toLocalDate().plusDays(1).atStartOfDay(now.getZone())).toMillis();
-            getWindow().getDecorView().postDelayed(this,delay+1000);
+            if(screen>=3&&screen<=6)show(screen);
+            java.time.ZonedDateTime boundary=now.toLocalDate().atTime(23,59).atZone(RIYADH);
+            if(!now.isBefore(boundary))boundary=now.toLocalDate().plusDays(1).atStartOfDay(RIYADH);
+            long delay=java.time.Duration.between(now,boundary).toMillis();
+            getWindow().getDecorView().postDelayed(this,delay+50);
         }
     };
     @Override protected void onResume(){super.onResume();dayTick.run();}
@@ -1654,7 +1704,11 @@ public class MainActivity extends Activity {
         confirm=action("حفظ",GREEN,WHITE,v->saveScan());add(confirm,54,12);
         renderDraft();
         try{
-            JSONArray saved=rows();
+            JSONArray allRows=rows(),saved=new JSONArray();
+            for(int i=0;i<allRows.length();i++){
+                JSONObject entry=allRows.getJSONObject(i);
+                if(!entry.has("deletedId")&&completed(entry)==0)saved.put(entry);
+            }
             dayHeading();
             HorizontalScrollView viewport=new HorizontalScrollView(this);
             viewport.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -1698,7 +1752,8 @@ public class MainActivity extends Activity {
                     JSONObject item=all.getJSONObject(j);
                     if(!visitKey(item).equals(visitKey(source)))continue;
                     if(item.optLong("modified")!=source.optLong("modified")){message("تم تحديث الزيارة، أعد المحاولة");show(7);return;}
-                    item.put("state",state).put("scheduled",date).put("modified",Math.max(System.currentTimeMillis(),item.optLong("modified")+1));
+                    if(state==null)all.put(j,new JSONObject().put("deletedId",visitKey(item)));
+                    else item.put("state",state).put("scheduled",date).put("modified",Math.max(System.currentTimeMillis(),item.optLong("modified")+1));
                     if(persist(all))show(7);else message("تعذّر حفظ التغيير");
                     return;
                 }
@@ -1716,10 +1771,10 @@ public class MainActivity extends Activity {
             },c.get(Calendar.YEAR),c.get(Calendar.MONTH),c.get(Calendar.DAY_OF_MONTH));
             picker.getDatePicker().setMinDate(System.currentTimeMillis());picker.show();return;
         }
-        new android.app.AlertDialog.Builder(this).setTitle(index==0?"تأكيد التنفيذ":"تأكيد إلغاء الزيارة")
+        if(index==2){changeVisit(r,null,0);return;}
+        new android.app.AlertDialog.Builder(this).setTitle("هل تمت الزيارة؟")
             .setMessage(r.optString("person")+"  "+r.optString("num"))
-            .setNegativeButton("رجوع",null).setPositiveButton(index==0?"تنفيذ":"إلغاء الزيارة",
-                (dialog,which)->changeVisit(r,index==0?"منفّذة":"ملغاة",0)).show();
+            .setNegativeButton("لا",null).setPositiveButton("نعم",(dialog,which)->changeVisit(r,"منفّذة",0)).show();
     }
     LinearLayout visitButtons(JSONObject r){
         LinearLayout box=line();box.setGravity(Gravity.CENTER);
