@@ -16,7 +16,7 @@ import java.util.*;
 import org.json.*;
 
 public class MainActivity extends Activity {
-    static final int GREEN=0xff6347eb, INK=0xff1c1933, MINT=0xffc8bcff, WHITE=0xffffffff;
+    static final int GREEN=0xff244b67, INK=0xff122239, MINT=0xfff4e6ca, WHITE=0xffffffff;
     final String[] periods={"زيارات اليوم","زيارات الأسبوع","زيارات الشهر"};
     int screen;
     int libraryOrigin=2,scanOrigin=1;
@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
     }
     Button action(String label,int bg,int fg,View.OnClickListener click){
         Button b=new Button(this);
-        b.setText(label); b.setTypeface(Typeface.DEFAULT_BOLD);b.setTextSize(17);b.setMinHeight(dp(48));b.setElevation(dp(2)); b.setTextColor(fg);
+        b.setAllCaps(false);b.setStateListAnimator(null);b.setText(label); b.setTypeface(Typeface.DEFAULT_BOLD);b.setTextSize(17);b.setMinHeight(dp(48));b.setElevation(dp(1)); b.setTextColor(fg);
         b.setBackground(panel(bg,20)); b.setOnClickListener(click);
         b.setPadding(dp(8),0,dp(8),0);
         return b;
@@ -77,25 +77,8 @@ public class MainActivity extends Activity {
     int choice;
     EditText[] fields=new EditText[4];
     Spinner program;
-    static final int NIGHT=0xff18152e, PALE=0xfff5f5fb, GOLD=0xffd2c9ff;
+    static final int NIGHT=0xff0c182c, PALE=0xfff5f4f0, GOLD=0xfff6d397;
 
-    class Landscape extends View {
-        boolean full;
-        Landscape(boolean full){super(MainActivity.this);this.full=full;}
-        protected void onDraw(Canvas c){
-            float w=getWidth(),h=getHeight();
-            Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-            c.drawColor(NIGHT);
-            float x=w*.5f,y=h*.41f,r=Math.min(w*.22f,h*.13f);
-            p.setShader(new RadialGradient(x,y,r*3.2f,0xff5942bd,NIGHT,Shader.TileMode.CLAMP));c.drawPaint(p);p.setShader(null);
-            for(int i=0;i<3;i++){
-                c.save();c.rotate(-22+14*i,x,y);p.setColor(new int[]{0xff624add,0xffb6aaff,WHITE}[i]);
-                c.drawRoundRect(new RectF(x-r*.69f,y-r*.78f,x+r*.69f,y+r*.78f),r*.31f,r*.31f,p);c.restore();
-            }
-            p.setStrokeWidth(r*.14f);p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setColor(GREEN);
-            Path tick=new Path();tick.moveTo(x-r*.34f,y);tick.lineTo(x-r*.1f,y+r*.23f);tick.lineTo(x+r*.37f,y-r*.26f);c.drawPath(tick,p);
-        }
-    }
     void remember(){
         if(screen==7 && upper!=null){blocks[0]=upper.getText().toString();blocks[1]=lower.getText().toString();}
         if(screen==7&&!inputs.isEmpty()){
@@ -151,18 +134,7 @@ public class MainActivity extends Activity {
         if(page==0){
             session++;syncing=again=false;cloud="";
             if(auth!=null)auth.signOut();
-            root.addView(new Landscape(true));
-            Button enter=enterButton=action("دخول",GOLD,NIGHT,v->openProfile(""));
-            FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(256),dp(66),Gravity.CENTER_HORIZONTAL|Gravity.BOTTOM);
-            pos.bottomMargin=dp(68);root.addView(enter,pos);
-            Button google=googleButton=action("GOOGLE",WHITE,INK,v->chooseGoogle());
-            FrameLayout.LayoutParams gp=new FrameLayout.LayoutParams(dp(256),dp(60),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
-            gp.bottomMargin=dp(148);root.addView(google,gp);
-            syncLabel=text("",12,WHITE);syncLabel.setMaxLines(2);
-            root.addView(syncLabel,new FrameLayout.LayoutParams(-1,dp(62),Gravity.BOTTOM));refreshStatus();
-            
-            enter.setTranslationY(dp(12));enter.setAlpha(0);
-            enter.animate().translationY(0).alpha(1).setDuration(350).start();
+            cover(root);
             return;
         }
         ScrollView scroll=new ScrollView(this);scroll.setBackgroundColor(PALE);
@@ -171,30 +143,20 @@ public class MainActivity extends Activity {
         body.setPadding(0,0,0,dp(32));scroll.addView(body);
         body.setFocusableInTouchMode(true);
         body.setPadding(dp(19),dp(14),dp(19),dp(page==7?115:36));
-        FrameLayout header=new FrameLayout(this);
-        TextView title=text(page==7?"زياراتي":page==2?"زيارة جديدة":page==3?"مكتبتي":periods[page-4],27,INK);
-        header.addView(title,new FrameLayout.LayoutParams(-2,-2,Gravity.RIGHT|Gravity.CENTER_VERTICAL));
-        View control=page==7?glyph(4,"مكتبتي",GREEN,v->{if(!reading)show(3);}):glyph(3,"رجوع",INK,v->onBackPressed());
-        control.setBackground(panel(WHITE,16));
-        header.addView(control,new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.LEFT|Gravity.CENTER_VERTICAL));
-        add(header,68,0);
+        banner(page);
         LinearLayout sheet=body;
         if(page==2){
-            if(!profile.isEmpty()){
-                TextView email=text(profile,14,GREEN);email.setSingleLine(true);email.setTextDirection(View.TEXT_DIRECTION_LTR);
-                email.setOnClickListener(v->autoSync(true));add(email,32,0);
-                syncLabel=text(cloud,12,GREEN);add(syncLabel,23,0);
-            }
+            if(!profile.isEmpty())identity();
             form();
         }else if(page==3){
             for(int i=0;i<3;i++){
                 final int n=i;
                 LinearLayout tile=new LinearLayout(this);
-                tile.setBackground(panel(new int[]{0xffedeaff,0xfffff0cf,0xffe6f1ff}[i],20));
-                tile.setGravity(Gravity.CENTER_VERTICAL);tile.setPadding(dp(18),0,dp(18),0);
+                tile.setBackground(panel(new int[]{0xffffeed1,WHITE,0xffdce9ed}[i],20));
+                tile.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);tile.setGravity(Gravity.CENTER_VERTICAL);tile.setPadding(dp(18),0,dp(18),0);
                 tile.addView(new Symbol(i),dp(48),dp(52));
                 tile.addView(text(periods[i],18,INK),new LinearLayout.LayoutParams(0,-2,1));
-                TextView badge=text(String.valueOf(total(i)),22,INK);tile.addView(badge);
+                TextView badge=text(String.valueOf(total(i)),32,INK);tile.addView(badge);
                 tile.setOnClickListener(v->show(n+4));add(tile,106,12);
             }
         }else if(page==7){scanTable();dock(root);}else list(page-4);
@@ -221,57 +183,119 @@ public class MainActivity extends Activity {
         box.setStroke(dp(focus?2:1),focus?GREEN:0xffe3e2ef);
         return box;
     }
-    void form(){
-        String[] labels={"الاسم","المدينة","رقم الزيارة","الجوال","البرنامج"};
-        for(int i=0;i<5;i++){
-            TextView label=text(labels[i],15,INK);label.setGravity(Gravity.RIGHT);
-            if(i==0){
-                android.text.SpannableString name=new android.text.SpannableString("الاسم *");
-                name.setSpan(new android.text.style.ForegroundColorSpan(0xffd92b47),6,7,33);
-                label.setText(name);
+    static final int BRASS=0xff976521, SLATE=0xff596679;
+    class Atlas extends View {
+        Atlas(){super(MainActivity.this);}
+        protected void onDraw(Canvas c){
+            float w=getWidth(),h=getHeight();
+            Paint p=new Paint(3);
+            p.setShader(new LinearGradient(0,0,w,h,0xff284566,NIGHT,Shader.TileMode.CLAMP));
+            c.drawPaint(p);p.setShader(null);
+            p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(1)*.65f);
+            for(int i=0;i<23;i++){
+                p.setColor(0x27f8d59c);
+                Path wave=new Path();float y=h*.17f+i*h*.047f;
+                wave.moveTo(-w*.1f,y);wave.cubicTo(w*.36f,y-h*.5f,w*.44f,y+h*.48f,w*1.15f,y-h*.35f);c.drawPath(wave,p);
             }
-            if(i==0){
-                FrameLayout first=new FrameLayout(this);
-                first.addView(label,new FrameLayout.LayoutParams(-2,-2,Gravity.RIGHT|Gravity.CENTER_VERTICAL));
-                Button minimize=action("−",0xffedeaff,GREEN,v->minimizeForm());
-                minimize.setTextSize(26);minimize.setContentDescription("تصغير نموذج الزيارة");
-                first.addView(minimize,new FrameLayout.LayoutParams(dp(48),dp(46),Gravity.LEFT|Gravity.CENTER_VERTICAL));
-                add(first,48,0);
-            }else add(label,-1,9);
-            if(i==4)break;
-            EditText field=new EditText(this);fields[i]=field;
-            field.setSingleLine(true);field.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
-            field.setTextSize(16);field.setBackground(fieldBox(false));
-            field.setOnFocusChangeListener((v,on)->v.setBackground(fieldBox(on)));
-            field.setTextColor(INK);field.setHintTextColor(0xff70867f);
-            field.setHint("");
-            field.setPadding(dp(14),0,dp(14),0);
-            if(i>=2)field.setInputType(InputType.TYPE_CLASS_NUMBER);
-            field.setText(draft[i]);add(field,53,5);
+            p.setColor(GOLD);p.setStyle(Paint.Style.FILL);
+            for(int i=0;i<23;i++)c.drawCircle(w*((i*37)%97)/97f,h*((i*17)%53)/53f,dp(1)*(i%3==0?1.6f:.6f),p);
         }
-        program=new Spinner(this);
-        String[] options={"","الضمان الاجتماعي","حساب المواطن"};
-        program.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,options){
-            public View getView(int pos,View reuse,ViewGroup parent){
-                TextView current=text(pos==0?"—":getItem(pos),15,pos==0?0xff70867f:INK);
-                current.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
-                current.setTypeface(Typeface.DEFAULT);return current;
-            }
-            public View getDropDownView(int pos,View reuse,ViewGroup parent){
-                TextView v=text(pos==0?"بدون اختيار":getItem(pos),15,INK);
-                v.setPadding(dp(12),dp(14),dp(12),dp(14));v.setBackgroundColor(WHITE);return v;
-            }
-        });
-        program.setSelection(choice);
-        FrameLayout pick=new FrameLayout(this);pick.setBackground(fieldBox(false));
-        program.setBackground(null);program.setPadding(dp(36),0,dp(14),0);pick.addView(program);
-        pick.addView(text("⌄",22,GREEN),new FrameLayout.LayoutParams(dp(42),-1,Gravity.LEFT));
-        add(pick,54,5);
-        Button submit=action("حفظ",GREEN,WHITE,v->save());
-        GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff5136d0,0xff8361fa});
-        bg.setCornerRadius(dp(17));submit.setBackground(bg);add(submit,58,18);
-        add(action("زياراتي",WHITE,GREEN,v->show(7)),54,12);
     }
+    LinearLayout column(){
+        LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);return l;
+    }
+    ImageView mark(){
+        ImageView v=new ImageView(this);v.setImageResource(R.drawable.icon);return v;
+    }
+    void cover(FrameLayout root){
+        root.addView(new Atlas());
+        LinearLayout stack=column();stack.setGravity(Gravity.CENTER);
+        stack.setPadding(dp(34),dp(20),dp(34),dp(44));root.addView(stack);
+        stack.addView(new View(this),new LinearLayout.LayoutParams(1,0,1));
+        stack.addView(mark(),dp(114),dp(114));
+        stack.addView(text("مساعدي",38,WHITE),-1,dp(84));
+        stack.addView(new View(this),new LinearLayout.LayoutParams(1,0,1));
+        googleButton=action("الدخول باستخدام Google",WHITE,NIGHT,v->chooseGoogle());
+        stack.addView(googleButton,-1,dp(60));
+        stack.addView(new View(this),1,dp(14));
+        enterButton=action("دخول محلي",GOLD,NIGHT,v->openProfile(""));
+        stack.addView(enterButton,-1,dp(56));
+        stack.setAlpha(0);stack.animate().alpha(1).setDuration(360).start();
+    }
+    void banner(int page){
+        FrameLayout hero=new FrameLayout(this);
+        hero.setBackground(panel(NIGHT,26));hero.setClipToOutline(true);hero.addView(new Atlas());
+        LinearLayout copy=column();copy.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+        copy.setPadding(dp(65),dp(12),dp(20),dp(12));
+        TextView when=text(new java.text.SimpleDateFormat("EEEE  •  d MMMM",new Locale("ar","SA")).format(new Date()),13,GOLD);
+        copy.addView(when);
+        copy.addView(text(page==7?"زياراتي":page==2?"زيارة جديدة":page==3?"مكتبتي":periods[page-4],26,WHITE));
+        hero.addView(copy);
+        View control=page==7?glyph(4,"مكتبتي",GOLD,v->{if(!reading)show(3);}):glyph(3,"رجوع",WHITE,v->onBackPressed());
+        control.setBackground(panel(0x26ffffff,17));
+        FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(dp(48),dp(48),Gravity.LEFT|Gravity.CENTER_VERTICAL);
+        cp.leftMargin=dp(14);hero.addView(control,cp);add(hero,112,0);
+    }
+    void identity(){
+        LinearLayout account=line();account.setPadding(dp(10),0,dp(10),0);
+        account.addView(mark(),dp(40),dp(40));
+        LinearLayout info=column();info.setPadding(dp(8),0,dp(10),0);
+        TextView email=text(profile,14,INK);email.setSingleLine(true);email.setGravity(Gravity.RIGHT);email.setTextDirection(View.TEXT_DIRECTION_LTR);
+        info.addView(email);syncLabel=text(cloud,12,BRASS);syncLabel.setGravity(Gravity.RIGHT);info.addView(syncLabel);
+        account.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+        account.addView(glyph(10,"مزامنة",BRASS,v->autoSync(true)),dp(48),dp(48));
+        account.setOnClickListener(v->autoSync(true));add(account,68,5);
+    }
+    void form(){
+        LinearLayout card=column();card.setBackground(panel(WHITE,24));card.setPadding(dp(15),dp(6),dp(15),dp(8));
+        add(card,-1,10);
+        for(int i=0;i<5;i++){
+            LinearLayout row=line();row.setMinimumHeight(dp(71));
+            card.addView(row,-1,-2);
+            View icon=glyph(5+i,titlesSafe(i),BRASS,null);
+            icon.setBackground(panel(0xfffaf3e6,14));icon.setClickable(false);icon.setFocusable(false);
+            row.addView(icon,dp(40),dp(40));
+            LinearLayout col=column();col.setPadding(dp(4),dp(7),dp(12),dp(5));
+            row.addView(col,new LinearLayout.LayoutParams(0,-2,1));
+            TextView label=text(titlesSafe(i),13,SLATE);label.setGravity(Gravity.RIGHT);
+            if(i==0){
+                android.text.SpannableString s=new android.text.SpannableString("الاسم *");
+                s.setSpan(new android.text.style.ForegroundColorSpan(0xffce3049),6,7,33);label.setText(s);
+            }
+            col.addView(label);
+            if(i==4){
+                program=new Spinner(this);program.setBackground(null);
+                program.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"","الضمان الاجتماعي","حساب المواطن"}){
+                    public View getView(int pos,View reuse,ViewGroup parent){
+                        TextView t=text(pos==0?"بدون برنامج":getItem(pos),16,INK);
+                        t.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);return t;
+                    }
+                    public View getDropDownView(int pos,View reuse,ViewGroup parent){
+                        TextView t=(TextView)getView(pos,reuse,parent);t.setPadding(dp(16),dp(14),dp(16),dp(14));return t;
+                    }
+                });
+                program.setSelection(choice);col.addView(program,-1,dp(37));
+                row.addView(text("⌄",20,BRASS),dp(32),dp(40));row.setOnClickListener(v->program.performClick());break;
+            }
+            EditText f=fields[i]=new EditText(this);f.setBackground(null);f.setSingleLine(true);
+            f.setTextSize(17);f.setTextColor(INK);f.setHintTextColor(0xff89929e);
+            f.setPadding(0,0,0,0);f.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+            if(i>=2)f.setInputType(InputType.TYPE_CLASS_NUMBER);
+            f.setHint(new String[]{"اسم المستفيد","المدينة","7••••••","05••••••••"}[i]);
+            f.setText(draft[i]);col.addView(f,-1,dp(38));label.setLabelFor(View.generateViewId());f.setId(label.getLabelFor());
+            row.setOnClickListener(v->{f.requestFocus();((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(f,0);});
+            View rule=new View(this);rule.setBackgroundColor(0xffe8e8e5);card.addView(rule,-1,dp(1));
+            f.setOnFocusChangeListener((v,on)->rule.setBackgroundColor(on?BRASS:0xffe8e8e5));
+            if(i==0)row.addView(glyph(11,"تصغير",INK,v->minimizeForm()),dp(48),dp(48));
+        }
+        add(action("حفظ الزيارة",NIGHT,GOLD,v->save()),58,16);
+        LinearLayout links=line();
+        links.addView(action("زياراتي",WHITE,INK,v->show(7)),new LinearLayout.LayoutParams(0,-1,1));
+        links.addView(new View(this),dp(10),1);
+        links.addView(action("مكتبتي",WHITE,INK,v->show(3)),new LinearLayout.LayoutParams(0,-1,1));
+        add(links,54,10);
+    }
+    String titlesSafe(int i){return i==4?"البرنامج":titles[i];}
     static final Object DATA=new Object();
     static final java.util.concurrent.ExecutorService BACKUP=java.util.concurrent.Executors.newSingleThreadExecutor();
     static final String SCOPE="oauth2:https://www.googleapis.com/auth/drive.appdata";
@@ -331,7 +355,7 @@ public class MainActivity extends Activity {
     void loginBusy(boolean busy){
         enterButton.setEnabled(!busy);
         googleButton.setEnabled(!busy);
-        googleButton.setText(busy?"…":"GOOGLE");
+        googleButton.setText(busy?"…":"الدخول باستخدام Google");
     }
     void chooseGoogle(){
         if(auth==null){message("إعداد Google غير متاح");return;}
@@ -424,7 +448,10 @@ public class MainActivity extends Activity {
                         else if(consent)startIntentSenderForResult(r.getPendingIntent().getIntentSender(),94,null,0,0,0);
                         else finishCloud(id,false,true);
                     }catch(Exception e){finishCloud(id,false,true);}
-                }).addOnFailureListener(e->finishCloud(id,false,false));
+                }).addOnFailureListener(e->{
+                    finishCloud(id,false,false);
+                    if(session==id)status("تعذّرت الموافقة • Google "+(e instanceof com.google.android.gms.common.api.ApiException?((com.google.android.gms.common.api.ApiException)e).getStatusCode():""));
+                });
         }catch(Exception e){finishCloud(id,false,false);}
     }
     void finishCloud(int id,boolean success,boolean denied){
@@ -433,7 +460,7 @@ public class MainActivity extends Activity {
         boolean repeat=again;again=false;
         if(success){
             status("تمت المزامنة ✓");
-            if(screen==7&&!reading)show(7);
+            if(screen==7&&!reading&&drafts.isEmpty())show(7);
             if(repeat)autoSync(false);
         }else{
             status(denied?"السماح لـ Drive مطلوب":"محفوظ محليًا • تعذّرت المزامنة");
@@ -441,6 +468,9 @@ public class MainActivity extends Activity {
                 if(id==session&&!isDestroyed()&&!isFinishing()&&!syncing&&cloud.contains("تعذّرت"))autoSync(false);
             },60000);
         }
+    }
+    static class DriveFailure extends IOException {
+        int code;DriveFailure(int value){code=value;}
     }
     void uploadCurrent(String token){
         int id=session;
@@ -451,7 +481,10 @@ public class MainActivity extends Activity {
             try{
                 syncDrive(prefs,email,token);
                 runOnUiThread(()->finishCloud(id,true,false));
-            }catch(Exception e){runOnUiThread(()->finishCloud(id,false,false));}
+            }catch(Exception e){runOnUiThread(()->{
+                finishCloud(id,false,false);
+                if(id==session)status("تعذّرت المزامنة • "+(e instanceof DriveFailure?"Drive "+((DriveFailure)e).code:e instanceof JSONException?"صيغة النسخة":e instanceof java.net.UnknownHostException?"الاتصال":"نقل البيانات"));
+            });}
         });
     }
     void syncDrive(SharedPreferences p,String email,String token)throws Exception{
@@ -533,12 +566,13 @@ public class MainActivity extends Activity {
         try{
             conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(15000);conn.setReadTimeout(25000);
             conn.setRequestProperty("Authorization","Bearer "+token);
-            if("PATCH".equals(method)){conn.setRequestMethod("POST");conn.setRequestProperty("X-HTTP-Method-Override","PATCH");}else conn.setRequestMethod(method);
+            conn.setRequestMethod(method);
             if(payload!=null){
                 conn.setRequestProperty("Content-Type",type);conn.setDoOutput(true);
                 try(OutputStream out=conn.getOutputStream()){out.write(payload.getBytes("UTF-8"));}
             }
-            if(conn.getResponseCode()/100!=2)throw new IOException();
+            int code=conn.getResponseCode();
+            if(code/100!=2)throw new DriveFailure(code);
             return readAll(conn.getInputStream());
         }finally{conn.disconnect();}
     }
@@ -1476,11 +1510,25 @@ public class MainActivity extends Activity {
         View icon=new View(this){
             protected void onDraw(Canvas c){
                 c.translate(getWidth()/2f,getHeight()/2f);
-                float scale=dp(32)/32f;c.scale(scale,scale);
+                float scale=dp(kind>=5?23:28)/32f;c.scale(scale,scale);
                 Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(color);
                 p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2.2f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);
                 Path path=new Path();
-                if(kind==0){
+                if(kind==5){
+                    c.drawCircle(0,-7,5,p);c.drawArc(new RectF(-11,2,11,20),180,180,false,p);
+                }else if(kind==6){
+                    path.moveTo(0,13);path.cubicTo(-30,-17,30,-17,0,13);c.drawCircle(0,-4,3,p);
+                }else if(kind==7){
+                    for(int i:new int[]{-5,5}){c.drawLine(-12,i,12,i,p);c.drawLine(i+2,-12,i-2,12,p);}
+                }else if(kind==8){
+                    c.drawRoundRect(new RectF(-8,-13,8,13),4,4,p);c.drawLine(-2,9,2,9,p);
+                }else if(kind==9){
+                    for(int i:new int[]{-11,2})for(int j:new int[]{-11,2})c.drawRoundRect(new RectF(i,j,i+9,j+9),2,2,p);
+                }else if(kind==10){
+                    c.drawArc(new RectF(-11,-11,11,11),-50,288,false,p);path.moveTo(8,-13);path.lineTo(8,-7);path.lineTo(2,-7);
+                }else if(kind==11){
+                    c.drawLine(-9,0,9,0,p);
+                }else if(kind==0){
                     path.moveTo(-12,-7);path.lineTo(-7,-7);path.lineTo(-4,-11);path.lineTo(4,-11);path.lineTo(7,-7);path.lineTo(12,-7);
                     path.quadTo(15,-7,15,-4);path.lineTo(15,8);path.quadTo(15,11,12,11);path.lineTo(-12,11);path.quadTo(-15,11,-15,8);path.lineTo(-15,-4);path.quadTo(-15,-7,-12,-7);
                     c.drawCircle(0,1,5,p);
@@ -1502,18 +1550,19 @@ public class MainActivity extends Activity {
         return icon;
     }
     void dock(FrameLayout root){
-        LinearLayout bar=new LinearLayout(this);
-        bar.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);bar.setGravity(Gravity.CENTER);
-        bar.setBackground(panel(NIGHT,35));bar.setElevation(dp(7));
-        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(-1,dp(78),Gravity.BOTTOM);
-        pos.setMargins(dp(22),0,dp(22),dp(16));root.addView(bar,pos);
-        View plus=glyph(2,"إضافة زيارة",WHITE,v->{if(!reading)show(2);});
-        bar.addView(plus,new LinearLayout.LayoutParams(0,dp(60),1));
-        cameraButton=glyph(0,"تصوير",WHITE,v->pickSource(true));
-        cameraButton.setBackground(panel(GREEN,26));bar.addView(cameraButton,dp(88),dp(58));
-        bar.addView(glyph(1,"الصور والفيديو",WHITE,v->pickSource(false)),new LinearLayout.LayoutParams(0,dp(60),1));
+        View plus=glyph(2,"إضافة زيارة",GOLD,v->{if(!reading)show(2);});
+        plus.setBackground(panel(NIGHT,24));plus.setElevation(dp(7));
+        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(68),dp(68),Gravity.BOTTOM|Gravity.LEFT);
+        pos.setMargins(dp(22),0,0,dp(24));root.addView(plus,pos);
     }
     void scanTable(){
+        LinearLayout tools=line();
+        cameraButton=glyph(0,"تصوير",NIGHT,v->pickSource(true));cameraButton.setBackground(panel(GOLD,18));
+        tools.addView(cameraButton,new LinearLayout.LayoutParams(0,-1,1));
+        tools.addView(new View(this),dp(10),1);
+        View gallery=glyph(1,"استيراد صورة أو فيديو أو ملف",WHITE,v->pickSource(false));
+        gallery.setBackground(panel(GREEN,18));tools.addView(gallery,new LinearLayout.LayoutParams(0,-1,1));
+        add(tools,62,14);
         note=text("",14,GREEN);note.setPadding(0,0,0,0);note.setIncludeFontPadding(false);add(note,-1,0);
         reviewPanel();
         draftArea=new LinearLayout(this);draftArea.setOrientation(LinearLayout.VERTICAL);add(draftArea,-1,0);
@@ -1523,14 +1572,15 @@ public class MainActivity extends Activity {
             JSONArray saved=rows();
             if(saved.length()==0){
                 TextView blank=text("لا توجد زيارات",17,0xff76748b);
-                add(blank,-1,80);return;
+                add(mark(),72,54);add(blank,-1,14);return;
             }
+            TextView count=text("السجل   ·   "+saved.length(),15,SLATE);count.setGravity(Gravity.RIGHT);add(count,-1,14);
             for(int j=saved.length()-1;j>=0;j--){
                 JSONObject r=saved.getJSONObject(j);
                 String name=r.optString("person").trim(),city=r.optString("city"),id=r.optString("num");
                 LinearLayout row=line();row.setPadding(dp(14),dp(14),dp(14),dp(14));
                 row.setBackground(panel(WHITE,21));
-                int[] colors={0xffebe7ff,0xffd9f6ed,0xffffead7,0xffe3edff};
+                int[] colors={0xfff9edd4,0xffdce9ed,0xfff4dfd1,0xffe7eaf2};
                 TextView avatar=text(name.isEmpty()?"•":name.substring(0,1),21,INK);
                 avatar.setBackground(panel(colors[j%4],16));row.addView(avatar,dp(48),dp(48));
                 LinearLayout words=new LinearLayout(this);words.setOrientation(LinearLayout.VERTICAL);words.setPadding(dp(9),0,dp(12),0);
