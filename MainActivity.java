@@ -119,6 +119,7 @@ public class MainActivity extends Activity {
             choice=saved.getInt("choice");
             libraryOrigin=saved.getInt("origin",2);
         }
+        if(saved==null&&store().getBoolean("pending",false))queueCopy(false);
         Intent incoming=getIntent();
         if(saved==null&&Intent.ACTION_SEND.equals(incoming.getAction())&&incoming.getType()!=null&&incoming.getType().startsWith("video/")){
             show(7);importMedia((Uri)incoming.getParcelableExtra(Intent.EXTRA_STREAM),true);
@@ -147,6 +148,12 @@ public class MainActivity extends Activity {
             Button enter=action("دخول",GOLD,NIGHT,v->show(2));
             FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(256),dp(66),Gravity.CENTER_HORIZONTAL|Gravity.BOTTOM);
             pos.bottomMargin=dp(68);root.addView(enter,pos);
+            Button google=action("GOOGLE",WHITE,INK,v->googleMenu());
+            FrameLayout.LayoutParams gp=new FrameLayout.LayoutParams(dp(256),dp(60),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+            gp.bottomMargin=dp(148);root.addView(google,gp);
+            syncLabel=text("",12,WHITE);syncLabel.setMaxLines(2);
+            root.addView(syncLabel,new FrameLayout.LayoutParams(-1,dp(62),Gravity.BOTTOM));refreshStatus();
+            google.setOnLongClickListener(v->{fileOptions();return true;});
             enter.setTranslationY(dp(12));enter.setAlpha(0);
             enter.animate().translationY(0).alpha(1).setDuration(350).start();
             return;
@@ -253,6 +260,202 @@ public class MainActivity extends Activity {
         bg.setCornerRadius(dp(17));submit.setBackground(bg);add(submit,58,18);
         add(action("زياراتي",WHITE,GREEN,v->show(7)),54,12);
     }
+    static final Object DATA=new Object();
+    static final java.util.concurrent.ExecutorService BACKUP=java.util.concurrent.Executors.newSingleThreadExecutor();
+    static final String SCOPE="oauth2:https://www.googleapis.com/auth/drive.appdata";
+    String pendingAccount;
+    TextView syncLabel;
+    SharedPreferences store(){return getSharedPreferences("visits",0);}
+    void message(String text){
+        runOnUiThread(()->{
+            if(isDestroyed()||isFinishing())return;
+            Toast.makeText(this,text,Toast.LENGTH_LONG).show();
+            refreshStatus();
+        });
+    }
+    void refreshStatus(){
+        if(syncLabel==null)return;
+        SharedPreferences p=store();
+        String account=p.getString("account","");
+        String file=p.getString("doc","");
+        String status=p.getBoolean("pending",false)?"بانتظار النسخ":p.getString("status","");
+        syncLabel.setText((account.isEmpty()?(file.isEmpty()?"": "ملف النسخ"):account)+"  "+status);
+    }
+    void chooseGoogle(){
+        try{
+            startActivityForResult(android.accounts.AccountManager.newChooseAccountIntent(null,null,new String[]{"com.google"},null,null,null,null),91);
+        }catch(RuntimeException e){fileOptions();}
+    }
+    void fileOptions(){
+        new android.app.AlertDialog.Builder(this).setTitle("نسخة الزيارات")
+          .setMessage("اختر Google Drive وحسابك من قائمة الملفات. الملف يحتوي الأسماء والأرقام، فاختر مجلدًا خاصًا.")
+          .setPositiveButton("إنشاء",(d,i)->document(true)).setNegativeButton("استعادة",(d,i)->document(false))
+          .setNeutralButton("إلغاء",null).show();
+    }
+    void document(boolean create){
+        Intent intent=new Intent(create?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType(create?"application/json":"*/*")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION|Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        if(create)intent.putExtra(Intent.EXTRA_TITLE,"Mosaedi-visits.json");
+        try{startActivityForResult(intent,create?92:93);}catch(Exception e){message("تعذّر فتح الملفات");}
+    }
+    void googleMenu(){
+        SharedPreferences p=store();
+        if(!p.contains("doc")&&!p.contains("account")){
+            new android.app.AlertDialog.Builder(this).setTitle("Google Drive")
+                .setItems(new String[]{"اختيار حساب Google","نسخ أو استعادة بملف Drive"},(d,i)->{if(i==0)chooseGoogle();else fileOptions();}).show();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this).setTitle(p.getString("account","ملف النسخ"))
+            .setItems(new String[]{"مزامنة الآن","نسخة جديدة أو استعادة","فصل النسخ التلقائي"},(d,i)->{
+                if(i==0)queueCopy(true);
+                if(i==1)fileOptions();
+                if(i==2)new android.app.AlertDialog.Builder(this).setMessage("ستبقى الزيارات على هذا الجهاز.").setPositiveButton("فصل",(a,b)->{
+                    synchronized(DATA){store().edit().remove("account").remove("doc").remove("status").remove("pending").apply();}
+                    refreshStatus();
+                }).setNegativeButton("إلغاء",null).show();
+            }).show();
+    }
+    void accountDialog(String email){
+        new android.app.AlertDialog.Builder(this).setTitle(email)
+        .setMessage("دمج زيارات الجهاز مع نسخة الحساب؟ سيشمل النسخ الأسماء وأرقام الجوال. إذا لم يتوفر الربط المباشر اختر ملف Drive.")
+        .setPositiveButton("ربط الحساب",(d,i)->authorize(email))
+        .setNegativeButton("ملف Drive",(d,i)->fileOptions()).setNeutralButton("إلغاء",null).show();
+    }
+    void authorize(String email){
+        pendingAccount=email;
+        android.accounts.AccountManager manager=android.accounts.AccountManager.get(this);
+        try{
+            manager.getAuthToken(new android.accounts.Account(email,"com.google"),SCOPE,null,this,future->{
+                try{
+                    Bundle b=future.getResult();
+                    String token=b.getString(android.accounts.AccountManager.KEY_AUTHTOKEN);
+                    if(token==null||!email.equalsIgnoreCase(b.getString(android.accounts.AccountManager.KEY_ACCOUNT_NAME)))throw new IOException();
+                    beginLink(email,"",token,false);
+                }catch(Exception e){if(!isFinishing()&&!isDestroyed())fileOptions();}
+            },null);
+        }catch(Exception e){fileOptions();}
+    }
+    void backupResult(int code,Intent data){
+        if(data==null)return;
+        if(code==91){
+            String email=data.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_NAME);
+            if(email!=null && "com.google".equals(data.getStringExtra(android.accounts.AccountManager.KEY_ACCOUNT_TYPE)))accountDialog(email);
+            else fileOptions();
+            return;
+        }
+        Uri uri=data.getData();if(uri==null||!"content".equals(uri.getScheme()))return;
+        try{
+            getContentResolver().takePersistableUriPermission(uri,3);
+            beginLink("",uri.toString(),null,code==92);
+        }catch(Exception e){message("اختر ملفًا يسمح بالقراءة والكتابة");}
+    }
+    boolean persist(JSONArray data){
+        synchronized(DATA){
+            SharedPreferences p=store();boolean linked=p.contains("account")||p.contains("doc");
+            boolean ok=p.edit().putString("rows",data.toString()).putBoolean("pending",linked).commit();
+            if(ok&&linked)queueCopy(false);
+            return ok;
+        }
+    }
+    void queueCopy(boolean manual){
+        SharedPreferences p=store();String account=p.getString("account",""),doc=p.getString("doc","");
+        if(manual&&!account.isEmpty()){authorize(account);return;}
+        BACKUP.execute(()->sync(account,doc,null,false,false,manual));
+    }
+    void beginLink(String email,String doc,String token,boolean create){
+        message("جارٍ المزامنة…");
+        BACKUP.execute(()->sync(email,doc,token,create,true,true));
+    }
+    static String readAll(InputStream stream)throws IOException{
+        if(stream==null)throw new IOException();
+        try(InputStream in=stream;ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] b=new byte[8192];int n;
+            while((n=in.read(b))!=-1){if(out.size()+n>16777216)throw new IOException();out.write(b,0,n);}
+            return out.toString("UTF-8");
+        }
+    }
+    static String request(String token,String path,String method,String type,String payload)throws Exception{
+        java.net.HttpURLConnection conn=(java.net.HttpURLConnection)new java.net.URL("https://www.googleapis.com/"+path).openConnection();
+        try{
+            conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(15000);conn.setReadTimeout(25000);
+            conn.setRequestProperty("Authorization","Bearer "+token);
+            conn.setRequestMethod(method);
+            if(payload!=null){
+                conn.setRequestProperty("Content-Type",type);conn.setDoOutput(true);
+                try(OutputStream out=conn.getOutputStream()){out.write(payload.getBytes("UTF-8"));}
+            }
+            if(conn.getResponseCode()/100!=2)throw new IOException();
+            return readAll(conn.getInputStream());
+        }finally{conn.disconnect();}
+    }
+    static JSONArray merge(JSONArray local,JSONArray remote)throws JSONException{
+        JSONArray joined=new JSONArray();Set<String> seen=new HashSet<>();
+        for(JSONArray arr:new JSONArray[]{local,remote})for(int i=0;i<arr.length();i++){
+            JSONObject v=arr.getJSONObject(i);
+            if(v.getLong("time")<=0||v.getString("person").trim().isEmpty())throw new JSONException("Invalid record");
+            String key=v.getLong("time")+"|"+v.getString("person")+"|"+v.optString("num")+"|"+v.optString("phone")+"|"+v.optString("city")+"|"+v.optString("program");
+            if(seen.add(key)||arr==local)joined.put(v);
+        }
+        return joined;
+    }
+    static JSONArray unpack(String data)throws JSONException{
+        JSONObject root=new JSONObject(data);
+        if(!"mosaedi-visits-1".equals(root.getString("format")))throw new JSONException("Invalid backup");
+        return root.getJSONArray("visits");
+    }
+    void sync(String email,String doc,String token,boolean create,boolean linking,boolean manual){
+        SharedPreferences p=store();
+        try{
+            boolean google=!email.isEmpty();
+            if(!google&&doc.isEmpty())return;
+            if(!linking&&(!email.equals(p.getString("account",""))||!doc.equals(p.getString("doc",""))))return;
+            String fileId="";JSONArray remote=new JSONArray();
+            if(google){
+                if(token==null)token=android.accounts.AccountManager.get(this).blockingGetAuthToken(new android.accounts.Account(email,"com.google"),SCOPE,false);
+                if(token==null)throw new IOException();
+                String list=request(token,"drive/v3/files?spaces=appDataFolder&q=name%3D%27visits.json%27%20and%20trashed%3Dfalse&fields=files(id)&orderBy=modifiedTime%20desc","GET",null,null);
+                JSONArray files=new JSONObject(list).getJSONArray("files");
+                if(files.length()>0){
+                    fileId=files.getJSONObject(0).getString("id");
+                    remote=unpack(request(token,"drive/v3/files/"+fileId+"?alt=media","GET",null,null));
+                }
+            }else if(!create)remote=unpack(readAll(getContentResolver().openInputStream(Uri.parse(doc))));
+            String snapshot;
+            synchronized(DATA){
+                if(!linking&&(!email.equals(p.getString("account",""))||!doc.equals(p.getString("doc",""))))return;
+                snapshot=merge(rows(),remote).toString();
+                SharedPreferences.Editor ed=p.edit().putString("rows",snapshot).putBoolean("pending",true);
+                if(google)ed.putString("account",email).remove("doc");else ed.putString("doc",doc).remove("account");
+                if(!ed.commit())throw new IOException();
+            }
+            String json=new JSONObject().put("format","mosaedi-visits-1").put("visits",new JSONArray(snapshot)).toString();
+            if(google){
+                if(fileId.isEmpty()){
+                    String boundary="mosaedi"+UUID.randomUUID();
+                    String part="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n";
+                    String meta=new JSONObject().put("name","visits.json").put("parents",new JSONArray().put("appDataFolder")).toString();
+                    fileId=new JSONObject(request(token,"upload/drive/v3/files?uploadType=multipart","POST","multipart/related; boundary="+boundary,part+meta+"\r\n"+part+json+"\r\n--"+boundary+"--\r\n")).getString("id");
+                }else request(token,"upload/drive/v3/files/"+fileId+"?uploadType=media","PATCH","application/json",json);
+                if(!json.equals(request(token,"drive/v3/files/"+fileId+"?alt=media","GET",null,null)))throw new IOException();
+            }else{
+                try(OutputStream out=getContentResolver().openOutputStream(Uri.parse(doc),"wt")){out.write(json.getBytes("UTF-8"));}
+                if(!json.equals(readAll(getContentResolver().openInputStream(Uri.parse(doc)))))throw new IOException();
+            }
+            synchronized(DATA){
+                if(!email.equals(p.getString("account",""))||!doc.equals(p.getString("doc","")))return;
+                p.edit().putBoolean("pending",!snapshot.equals(p.getString("rows",""))).putString("status",java.text.DateFormat.getDateTimeInstance(3,3).format(new Date())).apply();
+            }
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                refreshStatus();
+                if(manual){message(google?"تمت المزامنة":"تم تحديث الملف. تحقق من رفعه في Drive");if(screen==0)show(2);}
+            });
+        }catch(Exception e){
+            message("لم يكتمل النسخ. احتفظ بالتطبيق وأعد المحاولة");
+            if(linking&&!email.isEmpty())runOnUiThread(()->{if(!isFinishing()&&!isDestroyed())fileOptions();});
+        }
+    }
     JSONArray rows() throws JSONException{
         return new JSONArray(getSharedPreferences("visits",0).getString("rows","[]"));
     }
@@ -261,17 +464,18 @@ public class MainActivity extends Activity {
             fields[0].setError("الاسم مطلوب"); fields[0].requestFocus(); return;
         }
         try{
+            synchronized(DATA){
             JSONArray all=rows();
             JSONObject row=new JSONObject();
             String[] names={"person","city","num","phone"};
             for(int i=0;i<4;i++)row.put(names[i],fields[i].getText().toString().trim());
             row.put("program",program.getSelectedItem().toString()); row.put("time",System.currentTimeMillis());
             all.put(row);
-            if(getSharedPreferences("visits",0).edit().putString("rows",all.toString()).commit()){
+            if(persist(all)){
                 for(EditText f:fields)f.setText("");
                 program.setSelection(0);
                 show(2);return;
-            }
+            }}
         }catch(JSONException ignored){}
         Toast.makeText(this,"تعذّر حفظ",Toast.LENGTH_LONG).show();
     }
@@ -676,6 +880,7 @@ public class MainActivity extends Activity {
     }
     protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        if(code>=91&&code<=93){if(result==RESULT_OK)backupResult(code,data);return;}
         if(code==74||code==75){
             if(result==RESULT_OK&&data!=null)importMedia(data.getData(),code==74);
             return;
@@ -1245,6 +1450,7 @@ public class MainActivity extends Activity {
     void saveScan(){
         remember();
         try{
+            synchronized(DATA){
             JSONArray all=rows();Set<String> known=new HashSet<>();
             for(int j=0;j<all.length();j++)known.add(digits(all.getJSONObject(j).optString("num")));
             int added=0,skipped=0;
@@ -1259,12 +1465,12 @@ public class MainActivity extends Activity {
                 added++;
             }
             if(added==0){note.setText(skipped>0?"أرقام الزيارات محفوظة مسبقًا":"أدخل بيانات الزيارة");return;}
-            if(getSharedPreferences("visits",0).edit().putString("rows",all.toString()).commit()){
+            if(persist(all)){
                 inputs.clear();drafts.clear();upper.setText("");lower.setText("");show(7);
                 if(skipped>0)note.setText("تم تجاوز الزيارات المكررة وعددها "+skipped);
                 return;
             }
-        }catch(JSONException ignored){}
+        }}catch(JSONException ignored){}
         note.setText("تعذّر حفظ الزيارات");
     }
     public void onBackPressed(){
