@@ -6,8 +6,8 @@ android {
         applicationId 'sa.mosaedi.visits'
         minSdk 26
         targetSdk 35
-        versionCode 15
-        versionName '10.0'
+        versionCode 16
+        versionName '10.1'
     }
     sourceSets {
         main {
@@ -21,6 +21,7 @@ android {
 }
 dependencies {
     implementation files('ocr.aar')
+    implementation 'com.google.android.gms:play-services-auth:21.3.0'
     implementation 'androidx.credentials:credentials:1.5.0'
     implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
     implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'

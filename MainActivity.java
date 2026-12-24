@@ -128,6 +128,7 @@ public class MainActivity extends Activity {
         if(saved==null&&Intent.ACTION_SEND.equals(incoming.getAction())&&incoming.getType()!=null&&incoming.getType().startsWith("video/")){
             show(7);importMedia((Uri)incoming.getParcelableExtra(Intent.EXTRA_STREAM),true);
         }else show(saved==null?0:saved.getInt("screen"));
+        if(screen!=0&&!profile.isEmpty())autoSync(false);
     }
     protected void onSaveInstanceState(Bundle state){
         super.onSaveInstanceState(state); remember();state.putString("profile",profile);
@@ -148,6 +149,7 @@ public class MainActivity extends Activity {
         root.setFitsSystemWindows(true);root.setBackgroundColor(NIGHT);
         setContentView(root);
         if(page==0){
+            session++;syncing=again=false;cloud="";
             if(auth!=null)auth.signOut();
             root.addView(new Landscape(true));
             Button enter=enterButton=action("دخول",GOLD,NIGHT,v->openProfile(""));
@@ -158,7 +160,7 @@ public class MainActivity extends Activity {
             gp.bottomMargin=dp(148);root.addView(google,gp);
             syncLabel=text("",12,WHITE);syncLabel.setMaxLines(2);
             root.addView(syncLabel,new FrameLayout.LayoutParams(-1,dp(62),Gravity.BOTTOM));refreshStatus();
-            google.setOnLongClickListener(v->{googleMenu();return true;});
+            
             enter.setTranslationY(dp(12));enter.setAlpha(0);
             enter.animate().translationY(0).alpha(1).setDuration(350).start();
             return;
@@ -180,7 +182,8 @@ public class MainActivity extends Activity {
         if(page==2){
             if(!profile.isEmpty()){
                 TextView email=text(profile,14,GREEN);email.setSingleLine(true);email.setTextDirection(View.TEXT_DIRECTION_LTR);
-                email.setOnClickListener(v->googleMenu());email.setContentDescription(profile+"، إعدادات النسخ الاحتياطي");add(email,46,0);
+                email.setOnClickListener(v->autoSync(true));add(email,32,0);
+                syncLabel=text(cloud,12,GREEN);add(syncLabel,23,0);
             }
             form();
         }else if(page==3){
@@ -289,7 +292,8 @@ public class MainActivity extends Activity {
         }
         profile=email;
         show(2);
-        if(store().contains("account")||store().contains("doc"))queueCopy(false);
+        if(!email.isEmpty())autoSync(true);
+        else if(store().contains("account")||store().contains("doc"))queueCopy(false);
     }
     void message(String text){
         runOnUiThread(()->{
@@ -300,6 +304,7 @@ public class MainActivity extends Activity {
     }
     void refreshStatus(){
         if(syncLabel==null)return;
+        if(!profile.isEmpty()){syncLabel.setText(screen==0?"":cloud);return;}
         SharedPreferences p=store();
         String account=p.getString("account","");
         String file=p.getString("doc","");
@@ -377,7 +382,7 @@ public class MainActivity extends Activity {
     void googleMenu(){
         SharedPreferences p=store();
         if(!p.contains("doc")&&!p.contains("account")){
-            if(!profile.isEmpty()){accountDialog(profile);return;}
+            if(!profile.isEmpty()){autoSync(true);return;}
             fileOptions();
             return;
         }
@@ -391,11 +396,90 @@ public class MainActivity extends Activity {
                 }).setNegativeButton("إلغاء",null).show();
             }).show();
     }
-    void accountDialog(String email){
-        new android.app.AlertDialog.Builder(this).setTitle(email)
-        .setMessage("دمج زيارات الجهاز مع نسخة الحساب؟ سيشمل النسخ الأسماء وأرقام الجوال. إذا لم يتوفر الربط المباشر اختر ملف Drive.")
-        .setPositiveButton("ربط الحساب",(d,i)->authorize(email))
-        .setNegativeButton("ملف Drive",(d,i)->fileOptions()).setNeutralButton("إلغاء",null).show();
+    int session;
+    boolean syncing,again;
+    String cloud="";
+    void status(String value){
+        cloud=value;
+        refreshStatus();
+    }
+    void autoSync(boolean consent){
+        if(profile.isEmpty()||auth==null||auth.getCurrentUser()==null||
+            !profile.equalsIgnoreCase(auth.getCurrentUser().getEmail()))return;
+        if(syncing){again=true;return;}
+        syncing=true;
+        int id=session;
+        pendingAccount=profile;
+        status("جارٍ المزامنة…");
+        try{
+            com.google.android.gms.auth.api.identity.AuthorizationRequest req=
+                com.google.android.gms.auth.api.identity.AuthorizationRequest.builder()
+                .setAccount(new android.accounts.Account(profile,"com.google"))
+                .setRequestedScopes(Collections.singletonList(new com.google.android.gms.common.api.Scope(SCOPE.substring(7)))).build();
+            com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this).authorize(req)
+                .addOnSuccessListener(r->{
+                    if(session!=id||isDestroyed())return;
+                    try{
+                        if(!r.hasResolution())uploadCurrent(r.getAccessToken());
+                        else if(consent)startIntentSenderForResult(r.getPendingIntent().getIntentSender(),94,null,0,0,0);
+                        else finishCloud(id,false,true);
+                    }catch(Exception e){finishCloud(id,false,true);}
+                }).addOnFailureListener(e->finishCloud(id,false,false));
+        }catch(Exception e){finishCloud(id,false,false);}
+    }
+    void finishCloud(int id,boolean success,boolean denied){
+        if(id!=session||isDestroyed())return;
+        syncing=false;
+        boolean repeat=again;again=false;
+        if(success){
+            status("تمت المزامنة ✓");
+            if(screen==7&&!reading)show(7);
+            if(repeat)autoSync(false);
+        }else{
+            status(denied?"السماح لـ Drive مطلوب":"محفوظ محليًا • تعذّرت المزامنة");
+            if(!denied)getWindow().getDecorView().postDelayed(()->{
+                if(id==session&&!isDestroyed()&&!isFinishing()&&!syncing&&cloud.contains("تعذّرت"))autoSync(false);
+            },60000);
+        }
+    }
+    void uploadCurrent(String token){
+        int id=session;
+        if(token==null||token.isEmpty()){finishCloud(id,false,true);return;}
+        SharedPreferences prefs=store();
+        String email=profile;
+        BACKUP.execute(()->{
+            try{
+                syncDrive(prefs,email,token);
+                runOnUiThread(()->finishCloud(id,true,false));
+            }catch(Exception e){runOnUiThread(()->finishCloud(id,false,false));}
+        });
+    }
+    void syncDrive(SharedPreferences p,String email,String token)throws Exception{
+        String list=request(token,"drive/v3/files?spaces=appDataFolder&q=name%3D%27visits.json%27%20and%20trashed%3Dfalse&fields=files(id)&orderBy=modifiedTime%20desc","GET",null,null);
+        JSONArray files=new JSONObject(list).getJSONArray("files");
+        JSONArray remote=new JSONArray();
+        for(int i=0;i<files.length();i++){
+            String fid=files.getJSONObject(i).getString("id");
+            remote=merge(remote,unpack(request(token,"drive/v3/files/"+fid+"?alt=media","GET",null,null)));
+        }
+        String snapshot;
+        synchronized(DATA){
+            snapshot=merge(new JSONArray(p.getString("rows","[]")),remote).toString();
+            if(!p.edit().putString("rows",snapshot).putBoolean("pending",true).commit())throw new IOException();
+        }
+        String json=new JSONObject().put("format","mosaedi-visits-1").put("visits",new JSONArray(snapshot)).toString();
+        String fileId=files.length()==0?"":files.getJSONObject(0).getString("id");
+                if(fileId.isEmpty()){
+                    String boundary="mosaedi"+UUID.randomUUID();
+                    String part="--"+boundary+"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n";
+                    String meta=new JSONObject().put("name","visits.json").put("parents",new JSONArray().put("appDataFolder")).toString();
+                    fileId=new JSONObject(request(token,"upload/drive/v3/files?uploadType=multipart","POST","multipart/related; boundary="+boundary,part+meta+"\r\n"+part+json+"\r\n--"+boundary+"--\r\n")).getString("id");
+                }else request(token,"upload/drive/v3/files/"+fileId+"?uploadType=media","PATCH","application/json",json);
+                if(!json.equals(request(token,"drive/v3/files/"+fileId+"?alt=media","GET",null,null)))throw new IOException();
+
+        synchronized(DATA){
+            p.edit().putBoolean("pending",!snapshot.equals(p.getString("rows",""))).apply();
+        }
     }
     void authorize(String email){
         pendingAccount=email;
@@ -421,9 +505,9 @@ public class MainActivity extends Activity {
     }
     boolean persist(JSONArray data){
         synchronized(DATA){
-            SharedPreferences p=store();boolean linked=p.contains("account")||p.contains("doc");
+            SharedPreferences p=store();boolean linked=!profile.isEmpty()||p.contains("account")||p.contains("doc");
             boolean ok=p.edit().putString("rows",data.toString()).putBoolean("pending",linked).commit();
-            if(ok&&linked)queueCopy(false);
+            if(ok&&linked){if(profile.isEmpty())queueCopy(false);else autoSync(false);}
             return ok;
         }
     }
@@ -449,7 +533,7 @@ public class MainActivity extends Activity {
         try{
             conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(15000);conn.setReadTimeout(25000);
             conn.setRequestProperty("Authorization","Bearer "+token);
-            conn.setRequestMethod(method);
+            if("PATCH".equals(method)){conn.setRequestMethod("POST");conn.setRequestProperty("X-HTTP-Method-Override","PATCH");}else conn.setRequestMethod(method);
             if(payload!=null){
                 conn.setRequestProperty("Content-Type",type);conn.setDoOutput(true);
                 try(OutputStream out=conn.getOutputStream()){out.write(payload.getBytes("UTF-8"));}
@@ -950,6 +1034,15 @@ public class MainActivity extends Activity {
     }
     protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
+        if(code==94){
+            if(!syncing||!profile.equals(pendingAccount))return;
+            try{
+                if(result!=RESULT_OK||data==null)throw new IOException();
+                uploadCurrent(com.google.android.gms.auth.api.identity.Identity.getAuthorizationClient(this)
+                    .getAuthorizationResultFromIntent(data).getAccessToken());
+            }catch(Exception e){finishCloud(session,false,true);}
+            return;
+        }
         if(code>=92&&code<=93){if(result==RESULT_OK)backupResult(code,data);return;}
         if(code==74||code==75){
             if(result==RESULT_OK&&data!=null)importMedia(data.getData(),code==74);
