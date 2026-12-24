@@ -166,7 +166,7 @@ public class MainActivity extends Activity {
                 TextView badge=text(String.valueOf(total(i)),32,INK);tile.addView(badge);
                 tile.setOnClickListener(v->show(n+4));add(tile,106,12);
             }
-        }else if(page==7){scanTable();dock(root);}else list(page-4);
+        }else if(page==7){scanTable();if(!hasScheduledSection)dock(root);}else list(page-4);
         if(expanding){
             sheet.setTranslationY(getResources().getDisplayMetrics().heightPixels);
             sheet.animate().translationY(0).setDuration(260).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
@@ -1637,7 +1637,7 @@ public class MainActivity extends Activity {
         View icon=new View(this){
             protected void onDraw(Canvas c){
                 c.translate(getWidth()/2f,getHeight()/2f);
-                float scale=dp(kind>=5?23:28)/32f;c.scale(scale,scale);
+                float scale=dp(kind==0?22:kind>=5?23:28)/32f;c.scale(scale,scale);
                 Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(color);
                 p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2.2f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);
                 Path path=new Path();
@@ -1881,7 +1881,11 @@ public class MainActivity extends Activity {
             return true;
         };
         for(TextView v:new TextView[]{name,date}){v.setOnLongClickListener(edit);guard(v,noon(day));}
-        add(bar,56,24);
+        FrameLayout handle=new FrameLayout(this);
+        View grip=new View(this);grip.setBackground(panel(0xffabb5cc,3));
+        handle.addView(grip,new FrameLayout.LayoutParams(dp(38),dp(4),Gravity.CENTER));
+        add(handle,24,0);
+        add(bar,56,0);
     }
     void moveGroup(java.time.LocalDate day,long target){
         if(screen!=7||reading||locked(noon(day),java.time.ZonedDateTime.now(RIYADH))||
@@ -1898,11 +1902,39 @@ public class MainActivity extends Activity {
             }catch(JSONException e){message("تعذّر الحفظ");}
         }
     }
+    boolean hasScheduledSection;
+    void placeScheduledSection(){
+        LinearLayout page=body;
+        ScrollView scroll=(ScrollView)page.getParent();
+        LinearLayout primary=column();
+        while(page.getChildCount()>0){
+            View child=page.getChildAt(0);
+            page.removeViewAt(0);
+            primary.addView(child);
+        }
+        page.setPadding(dp(19),dp(14),dp(19),dp(24));
+        page.addView(primary,-1,-2);
+        FrameLayout space=new FrameLayout(this);
+        space.setMinimumHeight(dp(88));
+        primary.addView(space,new LinearLayout.LayoutParams(-1,-2,1));
+        View plus=glyph(2,"إضافة زيارة",GOLD,v->{if(!reading)show(2);});
+        plus.setBackground(panel(NIGHT,22));plus.setElevation(dp(5));
+        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(62),dp(62),Gravity.BOTTOM|Gravity.LEFT);
+        pos.setMargins(dp(4),dp(12),0,dp(12));space.addView(plus,pos);
+        int reserved=dp(14+24+56+6);
+        scroll.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
+            int min=Math.max(0,b-t-reserved);
+            if(primary.getMinimumHeight()!=min)primary.setMinimumHeight(min);
+        });
+    }
     void scanTable(){
+        hasScheduledSection=false;
         cameraButton=glyph(0,"تصوير، اضغط مطولًا للاستيراد",NIGHT,v->pickSource(true));
-        cameraButton.setBackground(panel(GOLD,20));
+        cameraButton.setBackground(panel(GOLD,24));
         cameraButton.setOnLongClickListener(v->{pickSource(false);return true;});
-        add(cameraButton,62,14);
+        LinearLayout.LayoutParams cameraPos=new LinearLayout.LayoutParams(dp(48),dp(48));
+        cameraPos.gravity=Gravity.CENTER_HORIZONTAL;cameraPos.topMargin=dp(6);
+        body.addView(cameraButton,cameraPos);
         note=text("",14,GREEN);note.setPadding(0,0,0,0);note.setIncludeFontPadding(false);add(note,-1,0);
         reviewPanel();
         draftArea=new LinearLayout(this);draftArea.setOrientation(LinearLayout.VERTICAL);add(draftArea,-1,0);
@@ -1914,7 +1946,8 @@ public class MainActivity extends Activity {
             dayHeading();
             drawGrid(primary);
             groupPage=Math.min(groupPage,Math.max(0,(groups.size()-1)/MAX_DAYS));
-            if(!groups.isEmpty())body.addView(new View(this),new LinearLayout.LayoutParams(1,0,1));
+            hasScheduledSection=!groups.isEmpty();
+            if(hasScheduledSection)placeScheduledSection();
             int index=0;
             for(Map.Entry<java.time.LocalDate,JSONArray> group:groups.entrySet()){
                 if(index++/MAX_DAYS!=groupPage)continue;
