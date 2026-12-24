@@ -266,8 +266,7 @@ public class MainActivity extends Activity {
             TextView initial=text(profile.substring(0,1).toUpperCase(Locale.ROOT),18,WHITE);
             initial.setBackground(panel(GREEN,24));user.addView(initial);
             dot=new View(this);user.addView(dot,new FrameLayout.LayoutParams(dp(14),dp(14),Gravity.BOTTOM|Gravity.RIGHT));
-            user.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle(profile).setMessage(cloud)
-                .setPositiveButton("مزامنة",(d,i)->autoSync(true)).setNegativeButton("إغلاق",null).show());
+            user.setOnClickListener(this::accountPanel);
             top.addView(user,dp(48),dp(48));refreshStatus();
             top.addView(new View(this),dp(10),1);
         }
@@ -322,14 +321,11 @@ public class MainActivity extends Activity {
         GradientDrawable fill=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff4543dc,0xff7252ec});
         fill.setCornerRadius(dp(30));saveButton.setBackground(fill);saveButton.setElevation(dp(3));add(saveButton,60,26);
         LinearLayout nav=line();
-        for(int n=0;n<2;n++){
-            final int target=n==0?7:3;
-            LinearLayout item=line();item.setGravity(Gravity.CENTER);
-            String title=n==0?"زياراتي":"مكتبتي";
-            View icon=glyph(n==0?9:4,title,INK,null);icon.setClickable(false);icon.setFocusable(false);
-            item.addView(icon,dp(36),dp(40));item.addView(text(title,15,INK));
-            item.setOnClickListener(v->show(target));nav.addView(item,new LinearLayout.LayoutParams(0,-1,1));
-        }
+        nav.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        LinearLayout item=line();item.setGravity(Gravity.CENTER);
+        View icon=glyph(9,"زياراتي",INK,null);icon.setClickable(false);icon.setFocusable(false);
+        item.addView(icon,dp(36),dp(40));item.addView(text("زياراتي",15,INK));
+        item.setOnClickListener(v->show(7));nav.addView(item,new LinearLayout.LayoutParams(0,-1,1));
         add(nav,58,10);
     }
     void paintPlans(Button[] chips,int selectedPlan){
@@ -475,6 +471,74 @@ public class MainActivity extends Activity {
         cloud=value;
         refreshStatus();
     }
+    android.app.Dialog exitProgress;
+    boolean leaving;
+    void accountPanel(View anchor){
+        if(leaving)return;
+        android.app.Dialog popup=new android.app.Dialog(this,android.R.style.Theme_Material_Light_Dialog_NoActionBar);
+        LinearLayout card=column();
+        GradientDrawable glass=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{0xfaffffff,0xe7f0eeff,0xf1ebfcfa});
+        glass.setStroke(dp(1),0xeeffffff);glass.setCornerRadius(dp(26));
+        card.setBackground(glass);card.setClipToOutline(true);card.setPadding(dp(12),dp(14),dp(12),dp(12));
+        TextView mail=text(profile,14,INK);mail.setSingleLine(true);mail.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        mail.setTextDirection(View.TEXT_DIRECTION_LTR);card.addView(mail,-1,dp(28));
+        syncLabel=text(cloud,12,SLATE);card.addView(syncLabel,-1,dp(32));
+        String[] names={"مزامنة","مكتبتي","تسجيل خروج"};
+        for(int i=0;i<3;i++){
+            final int selected=i;
+            int tone=i==2?0xffb62f53:GREEN;
+            LinearLayout entry=line();
+            entry.setPadding(dp(9),0,dp(10),0);
+            entry.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x255147d8),panel(0xaaffffff,17),null));
+            View icon=glyph(new int[]{10,4,12}[i],names[i],tone,null);
+            icon.setClickable(false);icon.setFocusable(false);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            entry.addView(icon,dp(38),dp(44));
+            TextView title=text(names[i],16,i==2?tone:INK);
+            title.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);title.setPadding(0,0,dp(8),0);
+            entry.addView(title,new LinearLayout.LayoutParams(0,-1,1));
+            entry.setOnClickListener(v->{
+                if(selected==0){if(!syncing)autoSync(true);return;}
+                popup.dismiss();
+                if(selected==1)show(3);else syncAndExit();
+            });
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(56));p.topMargin=dp(6);card.addView(entry,p);
+        }
+        popup.setContentView(card);popup.setCanceledOnTouchOutside(true);
+        popup.setOnDismissListener(d->syncLabel=null);
+        Window w=popup.getWindow();
+        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        w.setDimAmount(.18f);w.setGravity(Gravity.TOP|Gravity.LEFT);
+        int[] point=new int[2];anchor.getLocationInWindow(point);
+        WindowManager.LayoutParams pos=w.getAttributes();pos.x=Math.max(dp(12),point[0]-dp(4));
+        pos.y=point[1]+anchor.getHeight()+dp(4);
+        if(android.os.Build.VERSION.SDK_INT>=31){pos.flags|=WindowManager.LayoutParams.FLAG_BLUR_BEHIND;pos.setBlurBehindRadius(dp(12));}
+        w.setAttributes(pos);
+        popup.show();
+        w.setLayout(Math.min(dp(300),getResources().getDisplayMetrics().widthPixels-dp(40)),-2);
+    }
+    void syncAndExit(){
+        if(leaving)return;
+        leaving=true;
+        LinearLayout progress=line();progress.setBackground(panel(WHITE,24));progress.setPadding(dp(22),dp(20),dp(22),dp(20));
+        progress.addView(new ProgressBar(this),dp(30),dp(30));
+        TextView label=text("جارٍ المزامنة…",16,INK);label.setPadding(dp(12),0,dp(14),0);progress.addView(label);
+        exitProgress=new android.app.Dialog(this);exitProgress.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        exitProgress.setCancelable(false);exitProgress.setContentView(progress);
+        exitProgress.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        exitProgress.show();
+        if(!syncing)autoSync(true);
+        if(!syncing)closeAccount(false);
+    }
+    void closeAccount(boolean synced){
+        leaving=false;session++;again=false;syncing=false;
+        if(!synced)Toast.makeText(getApplicationContext(),"تعذّرت المزامنة. بقيت الزيارات على الجهاز",Toast.LENGTH_LONG).show();
+        if(auth!=null)auth.signOut();
+        profile="";cloud="";pendingAccount=null;
+        if(exitProgress!=null)exitProgress.dismiss();
+        finishAndRemoveTask();
+    }
     void autoSync(boolean consent){
         if(profile.isEmpty()||auth==null||auth.getCurrentUser()==null||
             !profile.equalsIgnoreCase(auth.getCurrentUser().getEmail()))return;
@@ -506,6 +570,13 @@ public class MainActivity extends Activity {
         if(id!=session||isDestroyed())return;
         syncing=false;
         boolean repeat=again;again=false;
+        if(leaving){
+            if(success&&(repeat||store().getBoolean("pending",false))){
+                autoSync(true);
+                if(!syncing)closeAccount(false);
+            }else closeAccount(success);
+            return;
+        }
         if(success){
             status("تمت المزامنة ✓");
             if(screen==7&&!reading&&drafts.isEmpty())show(7);else if(screen>=3&&screen<=6)show(screen);
@@ -1653,6 +1724,10 @@ public class MainActivity extends Activity {
                     for(int i:new int[]{-11,2})for(int j:new int[]{-11,2})c.drawRoundRect(new RectF(i,j,i+9,j+9),2,2,p);
                 }else if(kind==10){
                     c.drawArc(new RectF(-11,-11,11,11),-50,288,false,p);path.moveTo(8,-13);path.lineTo(8,-7);path.lineTo(2,-7);
+                }else if(kind==12){
+                    path.moveTo(0,-12);path.lineTo(-9,-12);path.quadTo(-12,-12,-12,-9);
+                    path.lineTo(-12,9);path.quadTo(-12,12,-9,12);path.lineTo(0,12);
+                    path.moveTo(-3,0);path.lineTo(13,0);path.moveTo(7,-6);path.lineTo(13,0);path.lineTo(7,6);
                 }else if(kind==11){
                     c.drawLine(-9,0,9,0,p);
                 }else if(kind==0){
