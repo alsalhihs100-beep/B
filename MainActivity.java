@@ -1578,19 +1578,30 @@ public class MainActivity extends Activity {
     }
     TextView weekdayView,dateView;
     final String[] weekNames={"الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت","الأحد"};
+    static final java.time.ZoneId RIYADH=java.time.ZoneId.of("Asia/Riyadh");
+    static java.time.LocalDate resolveDay(java.time.LocalDate today,long selectedOn,long selected){
+        return selectedOn==today.toEpochDay()?java.time.LocalDate.ofEpochDay(selected):today.plusDays(1);
+    }
+    static String displayDay(java.time.LocalDate day){
+        return day.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US)
+            .withDecimalStyle(java.time.format.DecimalStyle.STANDARD.withZeroDigit('٠')));
+    }
     java.time.LocalDate headingDate(){
-        long fallback=java.time.LocalDate.now().plusDays(1).toEpochDay();
-        return java.time.LocalDate.ofEpochDay(store().getLong("headingDay",fallback));
+        java.time.LocalDate today=java.time.LocalDate.now(RIYADH);
+        SharedPreferences prefs=store();
+        return resolveDay(today,prefs.getLong("headingSelectedOn",Long.MIN_VALUE),
+            prefs.getLong("headingDay",today.plusDays(1).toEpochDay()));
     }
     void refreshDay(){
         if(screen!=7||weekdayView==null)return;
         java.time.LocalDate day=headingDate();
         weekdayView.setText(weekNames[day.getDayOfWeek().getValue()-1]);
-        dateView.setText(day.format(java.time.format.DateTimeFormatter.ofPattern("d-M-uuuu",Locale.US)));
+        dateView.setTextDirection(View.TEXT_DIRECTION_LTR);dateView.setText(displayDay(day));
     }
     void saveDay(java.time.LocalDate value){
         SharedPreferences.Editor edit=store().edit();
-        if(value==null)edit.remove("headingDay");else edit.putLong("headingDay",value.toEpochDay());
+        if(value==null)edit.remove("headingDay").remove("headingSelectedOn");
+        else edit.putLong("headingDay",value.toEpochDay()).putLong("headingSelectedOn",java.time.LocalDate.now(RIYADH).toEpochDay());
         edit.apply();refreshDay();
     }
     void pickWeekday(){
@@ -1598,7 +1609,7 @@ public class MainActivity extends Activity {
         int start=day.getDayOfWeek().getValue()-1;
         int[] selected={start};
         new android.app.AlertDialog.Builder(this).setSingleChoiceItems(weekNames,start,(dialog,i)->selected[0]=i)
-            .setPositiveButton("حفظ",(dialog,i)->saveDay(day.plusDays((selected[0]-start+7)%7)))
+            .setPositiveButton("حفظ",(dialog,i)->saveDay(java.time.LocalDate.now(RIYADH).with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.of(selected[0]+1)))))
             .setNeutralButton("غدًا تلقائيًا",(dialog,i)->saveDay(null)).setNegativeButton("إلغاء",null).show();
     }
     void pickDate(){
@@ -1625,7 +1636,7 @@ public class MainActivity extends Activity {
     final Runnable dayTick=new Runnable(){
         public void run(){
             refreshDay();
-            java.time.ZonedDateTime now=java.time.ZonedDateTime.now();
+            java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
             long delay=java.time.Duration.between(now,now.toLocalDate().plusDays(1).atStartOfDay(now.getZone())).toMillis();
             getWindow().getDecorView().postDelayed(this,delay+1000);
         }
