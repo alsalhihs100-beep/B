@@ -333,7 +333,7 @@ public class MainActivity extends Activity {
         loginBusy(true);
         try{
             androidx.credentials.GetCredentialRequest request=new androidx.credentials.GetCredentialRequest.Builder()
-                .addCredential(new com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption.Builder(webId).build()).build();
+                .addCredentialOption(new com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption.Builder(webId).build()).build();
             androidx.credentials.CredentialManager.create(this).getCredentialAsync(this,request,
                 new android.os.CancellationSignal(),this::runOnUiThread,
                 new androidx.credentials.CredentialManagerCallback<androidx.credentials.GetCredentialResponse,androidx.credentials.exceptions.GetCredentialException>(){
