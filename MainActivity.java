@@ -2371,20 +2371,31 @@ public class MainActivity extends Activity {
             active?new int[]{0xfff9f8ff,0xffe0dbff}:new int[]{0xffffffff,0xeaf8fbff});
         bg.setCornerRadius(dp(18));bg.setStroke(dp(1),active?GREEN:WHITE);return bg;
     }
-    void markVisit(LinearLayout row){
-        if(highlighted!=null){highlighted.setBackground(visitSurface(false));highlighted.setSelected(false);}
-        highlighted=highlighted==row?null:row;
-        if(highlighted!=null){row.setBackground(visitSurface(true));row.setSelected(true);}
-    }
-    void gridCell(LinearLayout row,View view,int index,boolean label){
-        int weight=new int[]{62,180,114,216,122,206}[index];
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,weight);
-        if(index!=0)lp.setMarginStart(dp(2));
-        if(!label){
-            GradientDrawable tile=panel(0xf2f4f8ff,10);tile.setStroke(dp(1),WHITE);
-            view.setBackground(tile);
+    void tintVisit(LinearLayout row,boolean active){
+        for(LinearLayout part:new LinearLayout[]{row,(LinearLayout)row.getTag()}){
+            part.setSelected(active);
+            for(int i=0;i<part.getChildCount();i++){
+                View field=part.getChildAt(i);
+                if(field instanceof Button)continue;
+                GradientDrawable tile=panel(active?0xffe4dfff:0xf2f4f8ff,12);
+                tile.setStroke(dp(1),active?GREEN:WHITE);field.setBackground(tile);
+            }
         }
-        row.addView(view,lp);
+    }
+    void markVisit(LinearLayout row){
+        if(highlighted!=null)tintVisit(highlighted,false);
+        highlighted=highlighted==row?null:row;
+        if(highlighted!=null)tintVisit(row,true);
+    }
+    void gridCell(LinearLayout part,View field,int width){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(width,-1);
+        if(part.getChildCount()>0)lp.setMarginStart(dp(4));
+        part.addView(field,lp);
+    }
+    void gridLine(LinearLayout parent,LinearLayout part,boolean header){
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(header?40:56));
+        if(!header)lp.topMargin=dp(9);
+        parent.addView(part,lp);
     }
     TextView gridText(String value,int size,int color,boolean number){
         TextView t=text(value,size,color);
@@ -2395,17 +2406,36 @@ public class MainActivity extends Activity {
         return t;
     }
     void drawGrid(JSONArray saved)throws JSONException{
-        LinearLayout labels=line();
-        String[] captions={"#","الاسم","المدينة","الجوال","رقم الزيارة","الإجراءات"};
-        for(int i=0;i<6;i++)gridCell(labels,gridText(captions[i],12,0xff425883,false),i,true);
-        add(labels,34,8);
+        int width=getResources().getDisplayMetrics().widthPixels-2*dp(visitInset());
+        int pinned=Math.min(dp(172),Math.max(dp(108),Math.round(width*.33f)));
+        int pane=Math.max(dp(204),width-pinned-dp(4));
+        int gap=dp(4),code=Math.max(dp(62),Math.round(pane*.26f));
+        int phone=Math.max(dp(116),Math.round(pane*.46f));
+        int city=Math.max(dp(66),pane-code-phone-2*gap);
+        int key=dp(49),schedule=dp(70);
+        int[] widths={dp(26),pinned-dp(26)-gap,city,phone,code,key,schedule,key};
+        LinearLayout table=line(),fixed=column(),moving=column();
+        table.addView(fixed,pinned,-2);
+        HorizontalScrollView scroll=new HorizontalScrollView(this);
+        scroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        scroll.setHorizontalFadingEdgeEnabled(false);
+        scroll.setScrollbarFadingEnabled(false);
+        scroll.setHorizontalScrollBarEnabled(true);
+        scroll.setPadding(0,0,0,dp(9));fixed.setPadding(0,0,0,dp(9));
+        scroll.addView(moving,new FrameLayout.LayoutParams(-2,-2));
+        LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(0,-2,1);space.setMarginStart(gap);
+        table.addView(scroll,space);add(table,-1,9);
+        LinearLayout labels=line(),keys=line();
+        String[] captions={"#","الاسم","المدينة","الجوال","رقم الزيارة","تنفيذ","إعادة جدولة","إلغاء"};
+        for(int i=0;i<8;i++)gridCell(i<2?keys:labels,gridText(captions[i],14,0xff273b62,false),widths[i]);
+        gridLine(fixed,keys,true);gridLine(moving,labels,true);
         if(saved.length()==0){add(text("لا توجد زيارات",15,SLATE),-1,32);return;}
         for(int j=saved.length()-1;j>=0;j--){
-            JSONObject r=saved.getJSONObject(j);LinearLayout row=line();
+            JSONObject r=saved.getJSONObject(j);LinearLayout row=line(),identity=line();row.setTag(identity);
             String phone=visibleValue(r.optString("phone"));
             String[] values={String.valueOf(saved.length()-j),visibleValue(r.optString("person")),visibleValue(r.optString("city")),phone,visibleValue(r.optString("num"))};
             for(int k=0;k<5;k++){
-                TextView group=gridText(values[k],new int[]{12,14,13,13,12}[k],k==3?0xff4036aa:k==0||k==4?0xff425883:0xff182950,k==3||k==4);
+                TextView group=gridText(values[k],new int[]{14,16,15,16,15}[k],k==3?0xff4036aa:k==0||k==4?0xff425883:0xff182950,k==3||k==4);
                 if(k==3&&!phone.isEmpty()){
                     group.setContentDescription("نسخ رقم الجوال "+phone);
                     group.setOnClickListener(v->{
@@ -2425,10 +2455,12 @@ public class MainActivity extends Activity {
                     group.setEllipsize(android.text.TextUtils.TruncateAt.END);
                     group.setOnLongClickListener(v->{message(value+"   "+r.optString("program"));return true;});
                 }
-                gridCell(row,group,k,false);
+                gridCell(k<2?identity:row,group,widths[k]);
             }
-            gridCell(row,visitButtons(r),5,false);
-            row.setOnClickListener(v->markVisit(row));add(row,Math.min(70,Math.max(50,visitWidth()/8)),12);
+            visitButtons(row,r,widths);
+            tintVisit(row,false);identity.setOnClickListener(v->markVisit(row));
+            gridLine(fixed,identity,false);gridLine(moving,row,false);
+            row.setOnClickListener(v->markVisit(row));
         }
     }
     String stateOf(JSONObject r){
@@ -2472,8 +2504,7 @@ public class MainActivity extends Activity {
         buttons.addView(action("لا",0xffeaeef8,INK,v->dialog.dismiss()),new LinearLayout.LayoutParams(0,-2,1));
         card.addView(buttons,-1,-2);
     }
-    LinearLayout visitButtons(JSONObject r){
-        LinearLayout box=line();box.setGravity(Gravity.CENTER);
+    void visitButtons(LinearLayout box,JSONObject r,int[] widths){
         String[] titles={"تنفيذ","إعادة جدولة","إلغاء"};
         for(int i=0;i<3;i++){
             final int idx=i;
@@ -2491,10 +2522,10 @@ public class MainActivity extends Activity {
                     Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(accent);p.setStrokeWidth(2);
                     p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);
                     c.save();
-                    float side=Math.min(getBounds().width()-dp(2),dp(43));
+                    float side=dp(44);
                     c.translate(getBounds().centerX(),getBounds().centerY());
                     p.setColor(fill);p.setStyle(Paint.Style.FILL);
-                    c.drawRoundRect(new RectF(-side/2,-side/2,side/2,side/2),side*.24f,side*.24f,p);
+                    c.drawRoundRect(new RectF(-getBounds().width()/2f,-dp(24),getBounds().width()/2f,dp(24)),dp(13),dp(13),p);
                     p.setStyle(Paint.Style.STROKE);p.setColor(accent);
                     c.scale(side/42f,side/42f);c.translate(-12,-12);
                     if(idx==1){
@@ -2510,9 +2541,8 @@ public class MainActivity extends Activity {
             };
             button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x21000000),symbol,panel(WHITE,16)));
             if(i==0&&executionDay(r)>0)guard(button,executionDay(r));
-            box.addView(button,new LinearLayout.LayoutParams(0,dp(52),1));
+            gridCell(box,button,widths[i+5]);
         }
-        return box;
     }
     LinearLayout line(){
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);

@@ -98,7 +98,10 @@ jobs:
           adb shell am start -W -n "$app/.MainActivity"
           sleep 4
           adb exec-out screencap -p > visits.png
-          adb shell input tap 214 718
+          adb shell input swipe 65 730 685 730 290
+          sleep 1
+          adb exec-out screencap -p > swipe.png
+          adb shell input tap 452 730
           sleep 1
           adb exec-out screencap -p > actions.png
           adb shell input keyevent 4
@@ -121,6 +124,7 @@ jobs:
           name: Android-preview
           path: |
             visits.png
+            swipe.png
             actions.png
             form.png
             size-*.png
