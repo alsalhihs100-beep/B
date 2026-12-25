@@ -716,12 +716,16 @@ public class MainActivity extends Activity {
     void accountPanel(View anchor){
         if(leaving)return;
         LinearLayout card=line();
-        card.setPadding(dp(6),dp(5),dp(6),dp(5));
-        card.setBackground(panel(0xfff8faff,22));
-        android.widget.PopupWindow popup=new android.widget.PopupWindow(card,dp(156),dp(58),true);
+        card.setPadding(dp(6),dp(6),dp(6),dp(6));
+        GradientDrawable glass=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{0xf5ffffff,0xdbeaf6ff,0xe0eeeaff});
+        glass.setCornerRadius(dp(23));
+        glass.setStroke(dp(1),0xfaffffff);
+        card.setBackground(glass);
+        android.widget.PopupWindow popup=new android.widget.PopupWindow(card,dp(168),dp(64),true);
         popup.setOutsideTouchable(true);
         popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        popup.setElevation(dp(8));
+        popup.setElevation(dp(5));
         String[] names={profile.isEmpty()?"الدخول بحساب Google":"مزامنة","مكتبتي","تسجيل خروج"};
         for(int i=0;i<3;i++){
             final int selected=i;
@@ -729,43 +733,54 @@ public class MainActivity extends Activity {
             entry.setContentDescription(names[i]);
             entry.setTooltipText(names[i]);
             entry.setFocusable(true);
-            entry.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x255147d8),panel(0x00ffffff,18),null));
+            entry.setForeground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x225147d8),null,panel(WHITE,17)));
             View icon=new View(this){
                 final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
+                final int tint=new int[]{0x805de2d2,0x899d90ff,0x80ff91a7}[selected];
+                final int ink=new int[]{0xff00675e,0xff4036b1,0xffad2149}[selected];
+                final RectF tile=new RectF(1,1,39,39);
+                final LinearGradient wash=new LinearGradient(4,1,32,39,
+                    new int[]{0xfbffffff,tint,0xbaffffff},new float[]{0,.72f,1},Shader.TileMode.CLAMP);
+                final LinearGradient rim=new LinearGradient(0,1,0,39,WHITE,0x77ffffff,Shader.TileMode.CLAMP);
+                final Path mark=new Path();
                 @Override protected void onDraw(Canvas c){
-                    c.scale(getWidth()/36f,getHeight()/36f);
-                    pen.setColor(new int[]{0xffd9f6ef,0xffebe8ff,0xffffe5eb}[selected]);
-                    pen.setStyle(Paint.Style.FILL);
-                    c.drawCircle(18,18,18,pen);
-                    pen.setColor(new int[]{0xff007863,0xff5141cc,0xffbf244b}[selected]);
-                    pen.setStrokeWidth(2.1f);pen.setStyle(Paint.Style.STROKE);
+                    c.scale(getWidth()/40f,getHeight()/40f);
+                    pen.setStyle(Paint.Style.FILL);pen.setShader(null);
+                    pen.setColor((ink&0xffffff)|0x20000000);
+                    c.drawRoundRect(1,2,39,40,13,13,pen);
+                    pen.setShader(wash);c.drawRoundRect(tile,13,13,pen);
+                    pen.setShader(rim);pen.setStyle(Paint.Style.STROKE);pen.setStrokeWidth(1.3f);
+                    c.drawRoundRect(tile,13,13,pen);
+                    pen.setShader(null);pen.setColor(0xc0ffffff);
                     pen.setStrokeCap(Paint.Cap.ROUND);pen.setStrokeJoin(Paint.Join.ROUND);
-                    Path path=new Path();
+                    mark.rewind();mark.moveTo(5,13);mark.quadTo(6,5,14,5);c.drawPath(mark,pen);
+                    pen.setColor(ink);pen.setStrokeWidth(2.15f);
+                    mark.rewind();
                     if(selected==0&&profile.isEmpty()){
-                        c.drawCircle(15,14,4,pen);
-                        path.moveTo(8,26);path.cubicTo(8,18,22,18,22,26);
-                        path.moveTo(23,16);path.lineTo(29,16);path.moveTo(26,13);path.lineTo(26,19);
+                        c.drawCircle(17,16,4.3f,pen);
+                        mark.moveTo(9,29);mark.cubicTo(9,21,25,21,25,29);
+                        mark.moveTo(25,18);mark.lineTo(31,18);mark.moveTo(28,15);mark.lineTo(28,21);
                     }else if(selected==0){
-                        c.drawArc(new RectF(9,9,27,27),195,132,false,pen);
-                        c.drawArc(new RectF(9,9,27,27),15,132,false,pen);
-                        path.moveTo(26,9);path.lineTo(26,14);path.lineTo(21,14);
-                        path.moveTo(10,27);path.lineTo(10,22);path.lineTo(15,22);
+                        c.drawArc(10,10,30,30,196,140,false,pen);
+                        c.drawArc(10,10,30,30,16,140,false,pen);
+                        mark.moveTo(29,10);mark.lineTo(29,16);mark.lineTo(23,16);
+                        mark.moveTo(11,30);mark.lineTo(11,24);mark.lineTo(17,24);
                     }else if(selected==1){
-                        c.drawRoundRect(new RectF(9,9,14,27),1,1,pen);
-                        path.moveTo(18,10);path.lineTo(18,26);
-                        path.moveTo(22,11);path.lineTo(27,26);
-                        path.moveTo(10,21);path.lineTo(13,21);
+                        mark.moveTo(20,14);mark.quadTo(15,11,9,12);mark.lineTo(9,27);
+                        mark.quadTo(15,26,20,29);mark.quadTo(25,26,31,27);mark.lineTo(31,12);
+                        mark.quadTo(25,11,20,14);mark.lineTo(20,29);
                     }else{
-                        path.moveTo(18,9);path.lineTo(10,9);path.lineTo(10,27);path.lineTo(18,27);
-                        path.moveTo(16,18);path.lineTo(28,18);
-                        path.moveTo(23,13);path.lineTo(28,18);path.lineTo(23,23);
+                        mark.moveTo(20,10);mark.lineTo(13,10);mark.quadTo(10,10,10,13);
+                        mark.lineTo(10,27);mark.quadTo(10,30,13,30);mark.lineTo(20,30);
+                        mark.moveTo(18,20);mark.lineTo(31,20);
+                        mark.moveTo(26,15);mark.lineTo(31,20);mark.lineTo(26,25);
                     }
-                    c.drawPath(path,pen);
+                    c.drawPath(mark,pen);
                 }
             };
             icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            entry.addView(icon,new FrameLayout.LayoutParams(dp(34),dp(34),Gravity.CENTER));
+            entry.addView(icon,new FrameLayout.LayoutParams(dp(42),dp(42),Gravity.CENTER));
             entry.setOnClickListener(v->{
                 popup.dismiss();
                 if(selected==0){
@@ -775,7 +790,7 @@ public class MainActivity extends Activity {
                 }
                 if(selected==1)show(3);else if(profile.isEmpty())closeAccount(true);else syncAndExit();
             });
-            card.addView(entry,dp(48),dp(48));
+            card.addView(entry,dp(52),dp(52));
         }
         popup.showAsDropDown(anchor,0,dp(6),Gravity.LEFT);
     }
