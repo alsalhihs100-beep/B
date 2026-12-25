@@ -6,8 +6,8 @@ android {
         applicationId 'sa.mosaedi.visits'
         minSdk 26
         targetSdk 35
-        versionCode 51
-        versionName '20.4'
+        versionCode 53
+        versionName '20.6'
     }
     sourceSets {
         main {
