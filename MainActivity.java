@@ -1,6 +1,7 @@
 package sa.mosaedi.visits;
 
 import android.app.Activity;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.hardware.Camera;
 import java.io.*;
 import android.content.*;
@@ -2582,6 +2583,95 @@ public class MainActivity extends Activity {
         t.setAutoSizeTextTypeUniformWithConfiguration(7,size,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
         return t;
     }
+    public static class ZiwoFill extends android.accessibilityservice.AccessibilityService {
+        static ZiwoFill connected;
+        final android.os.Handler timer=new android.os.Handler(android.os.Looper.getMainLooper());
+        String target,phone;
+        long deadline;
+        final Runnable expiry=()->{
+            if(phone!=null){
+                clearRequest();
+                Toast.makeText(this,"لم تظهر خانة رقم متاحة في زيو. افتح لوحة الأرقام ثم أعد المحاولة",Toast.LENGTH_LONG).show();
+            }
+        };
+        void clearRequest(){
+            timer.removeCallbacksAndMessages(null);
+            phone=null;target=null;
+        }
+        void arm(String pkg,String number){
+            clearRequest();
+            if(!("com.ziwoagent".equals(pkg)||"com.ziwo.appagent".equals(pkg))||
+                !number.matches("05[0-9]{8}"))return;
+            target=pkg;phone=number;
+            deadline=android.os.SystemClock.elapsedRealtime()+15000;
+            timer.postDelayed(expiry,15000);
+        }
+        @Override protected void onServiceConnected(){connected=this;}
+        @Override public void onInterrupt(){clearRequest();}
+        @Override public void onDestroy(){
+            if(connected==this)connected=null;
+            clearRequest();super.onDestroy();
+        }
+        boolean dialField(AccessibilityNodeInfo n){
+            if(!n.isVisibleToUser()||!n.isEnabled()||!n.isEditable()||n.isPassword()
+                ||!target.contentEquals(String.valueOf(n.getPackageName()))
+                ||!n.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT))return false;
+            String label=(n.getHintText()+" "+n.getViewIdResourceName()+" "+n.getContentDescription()).toLowerCase(Locale.ROOT);
+            if(label.matches(".*(password|login|verification|otp|email|search|بحث|رمز|مرور|تحقق|بريد).*"))return false;
+            return (n.getInputType()&android.text.InputType.TYPE_MASK_CLASS)==android.text.InputType.TYPE_CLASS_PHONE
+                ||label.matches(".*(dial|phone|mobile|enter number|enter a number|phone_number|هاتف|جوال|أدخل الرقم|رقم الاتصال).*");
+        }
+        @Override public void onAccessibilityEvent(android.view.accessibility.AccessibilityEvent event){
+            if(phone==null||!target.equals(String.valueOf(event.getPackageName())))return;
+            if(android.os.SystemClock.elapsedRealtime()>=deadline){clearRequest();return;}
+            AccessibilityNodeInfo root=getRootInActiveWindow();
+            if(root==null||!target.equals(String.valueOf(root.getPackageName())))return;
+            ArrayDeque<AccessibilityNodeInfo> queue=new ArrayDeque<>();
+            queue.add(root);
+            AccessibilityNodeInfo field=null;
+            int limit=350;
+            while(!queue.isEmpty()){
+                if(--limit<0)return;
+                AccessibilityNodeInfo n=queue.removeFirst();
+                if(n.isVisibleToUser()&&n.isPassword())return;
+                if(dialField(n)){
+                    if(field!=null)return;
+                    field=n;
+                }
+                if(n.getChildCount()+queue.size()>limit)return;
+                for(int i=0;i<n.getChildCount();i++){
+                    AccessibilityNodeInfo child=n.getChild(i);
+                    if(child!=null)queue.addLast(child);
+                }
+            }
+            if(field==null||!field.refresh()||!dialField(field))return;
+            String value=field.getText()==null||field.isShowingHintText()?"":field.getText().toString().trim();
+            if(phone.equals(localNumber(value,true))){clearRequest();return;}
+            if(!value.isEmpty()&&!value.equals("+966"))return;
+            String number=value.isEmpty()?phone:"+966"+phone.substring(1);
+            Bundle args=new Bundle();
+            args.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,number);
+            clearRequest();
+            if(!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT,args))
+                Toast.makeText(this,"لم يقبل زيو التعبئة. اضغط مطولًا على الجوال لنسخه",Toast.LENGTH_LONG).show();
+        }
+    }
+    void sendZiwo(String id,String number,Uri tel){
+        ZiwoFill service=ZiwoFill.connected;
+        if(service!=null)service.arm(id,number);
+        for(String action:new String[]{Intent.ACTION_DIAL,Intent.ACTION_VIEW})
+            if(openDialTarget(new Intent(action,tel).setPackage(id)))return;
+        Intent launch=getPackageManager().getLaunchIntentForPackage(id);
+        if(launch!=null&&openDialTarget(launch)){
+            if(service==null){
+                copyVisitPhone(number);
+                message("تم نسخ الرقم للصقه في زيو");
+            }else message("افتح لوحة الأرقام في زيو خلال ١٥ ثانية");
+            return;
+        }
+        if(service!=null)service.clearRequest();
+        message("تعذر فتح ZIWO");
+    }
     String ziwoPackage(){
         for(String id:new String[]{"com.ziwoagent","com.ziwo.appagent"})
             if(getPackageManager().getLaunchIntentForPackage(id)!=null)return id;
@@ -2640,12 +2730,16 @@ public class MainActivity extends Activity {
                     return;
                 }
                 if(id==null){message("تطبيق ZIWO غير مثبت");return;}
-                for(String action:new String[]{Intent.ACTION_DIAL,Intent.ACTION_VIEW})
-                    if(openDialTarget(new Intent(action,tel).setPackage(id)))return;
-                Intent launch=getPackageManager().getLaunchIntentForPackage(id);
-                if(launch==null){message("تعذر فتح ZIWO");return;}
-                copyVisitPhone(number);
-                message(openDialTarget(launch)?"تم نسخ الرقم، الصقه في ZIWO":"تعذر فتح ZIWO");
+                if(ZiwoFill.connected!=null){sendZiwo(id,number,tel);return;}
+                new android.app.AlertDialog.Builder(this)
+                    .setTitle("تعبئة رقم زيو")
+                    .setMessage("للتعبئة التلقائية، فعّل خدمة «مساعد+ لتعبئة زيو» في إمكانية الوصول ثم ارجع واضغط ZIWO. تفحص الخدمة عناصر شاشة زيو فقط خلال ١٥ ثانية من طلبك لتعبئة خانة الهاتف الفارغة. لا تبدأ مكالمة ولا تحفظ محتوى الشاشة. يمكنك فتح زيو دون تفعيلها ونسخ الرقم عند الحاجة.")
+                    .setPositiveButton("فتح الإعدادات",(d,w)->{
+                        if(!openDialTarget(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                            message("افتح إمكانية الوصول من إعدادات الجهاز");
+                    })
+                    .setNeutralButton("فتح دون الخدمة",(d,w)->sendZiwo(id,number,tel))
+                    .setNegativeButton("إلغاء",null).show();
             });
         }
     }
