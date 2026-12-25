@@ -141,12 +141,18 @@ public class MainActivity extends Activity {
             return;
         }
         ScrollView scroll=page==2?new EntryScroll():new ScrollView(this);scroll.setFillViewport(page==2||page==7);
-        root.addView(new Aurora(false));
-        root.addView(scroll);
+        if(page==7){
+            View backdrop=new View(this);
+            backdrop.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xffe7edff,0xfff5f7fc,0xfff5f7fc}));
+            root.addView(backdrop);
+            FrameLayout.LayoutParams area=new FrameLayout.LayoutParams(-1,-1);
+            area.bottomMargin=dp(78);root.addView(scroll,area);
+        }else{root.addView(new Aurora(false));root.addView(scroll);}
         body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(0,0,0,dp(32));scroll.addView(body);
         body.setFocusableInTouchMode(true);
-        body.setPadding(dp(19),dp(14),dp(19),dp(page==7?115:16));
+        body.setPadding(dp(19),dp(14),dp(19),dp(16));
         if(page==2){
             FrameLayout handle=new FrameLayout(this);View grip=new View(this);
             grip.setBackground(panel(0xffa6aecb,3));handle.addView(grip,new FrameLayout.LayoutParams(dp(42),dp(5),Gravity.CENTER));
@@ -168,7 +174,7 @@ public class MainActivity extends Activity {
                 TextView badge=text(String.valueOf(total(i)),32,INK);tile.addView(badge);
                 tile.setOnClickListener(v->show(n+4));add(tile,106,12);
             }
-        }else if(page==7){scanTable();if(!hasScheduledSection)dock(root);}else list(page-4);
+        }else if(page==7){scanTable();dock(root);}else list(page-4);
         if(expanding){
             sheet.setTranslationY(getResources().getDisplayMetrics().heightPixels);
             sheet.animate().translationY(0).setDuration(260).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
@@ -385,6 +391,13 @@ public class MainActivity extends Activity {
         heading.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
         top.addView(heading,new LinearLayout.LayoutParams(0,-1,1));
         dot=null;
+        if(page==7){
+            cameraButton=glyph(0,"تصوير، اضغط مطولًا للاستيراد",WHITE,v->{laptop=false;capture();});
+            cameraButton.setBackground(panel(0xff183955,17));cameraButton.setClipToOutline(true);
+            cameraButton.setOnLongClickListener(v->{pickSource(false);return true;});
+            top.addView(cameraButton,dp(48),dp(48));
+            top.addView(new View(this),dp(10),1);
+        }
         if(page==2||page==7){
             FrameLayout user=new FrameLayout(this);
             TextView initial=text(profile.isEmpty()?"M":profile.substring(0,1).toUpperCase(Locale.ROOT),18,WHITE);
@@ -393,7 +406,6 @@ public class MainActivity extends Activity {
             user.setContentDescription("الحساب");
             user.setOnClickListener(this::accountPanel);
             top.addView(user,dp(48),dp(48));refreshStatus();
-            top.addView(new View(this),dp(10),1);
         }
         if(page==2||page==7){add(top,60,0);return;}
         View back=page==7?glyph(4,"مكتبتي",INK,v->{if(!reading)show(3);}):glyph(3,"رجوع",INK,v->onBackPressed());
@@ -1960,10 +1972,10 @@ public class MainActivity extends Activity {
         return icon;
     }
     void dock(FrameLayout root){
-        View plus=glyph(2,"إضافة زيارة",GOLD,v->{if(!reading)show(2);});
-        plus.setBackground(jewel(0,24));plus.setElevation(dp(7));
-        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(68),dp(68),Gravity.BOTTOM|Gravity.LEFT);
-        pos.setMargins(dp(22),0,0,dp(24));root.addView(plus,pos);
+        Button plus=action("＋  إضافة زيارة",0xff453ec3,WHITE,v->{if(!reading)show(2);});
+        plus.setBackground(panel(0xff453ec3,18));
+        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(-1,dp(54),Gravity.BOTTOM);
+        pos.setMargins(dp(19),0,dp(19),dp(14));root.addView(plus,pos);
     }
     TextView weekdayView,dateView;
     final String[] weekNames={"الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت","الأحد"};
@@ -2052,15 +2064,15 @@ public class MainActivity extends Activity {
     }
     void dayHeading(){
         LinearLayout bar=line();bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.addView(text("زيارات يوم",15,INK),-2,-2);
-        weekdayView=text("",16,GREEN);dateView=text("",15,INK);
+        bar.addView(text("زيارات يوم  ",14,SLATE),-2,-2);
+        weekdayView=text("",17,INK);weekdayView.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);dateView=text("",15,INK);
         dateView.setTextDirection(View.TEXT_DIRECTION_LTR);
-        dateView.setPadding(dp(10),0,dp(10),0);dateView.setBackground(frost(16));
+        dateView.setPadding(dp(10),0,dp(10),0);dateView.setTextColor(SLATE);
         bar.addView(weekdayView,new LinearLayout.LayoutParams(0,-1,1));
         bar.addView(dateView,-2,dp(48));
         weekdayView.setOnLongClickListener(v->{pickWeekday();return true;});
         dateView.setOnLongClickListener(v->{pickDate();return true;});
-        add(bar,56,14);refreshDay();
+        add(bar,52,6);refreshDay();
     }
     final Runnable dayTick=new Runnable(){
         public void run(){
@@ -2169,10 +2181,10 @@ public class MainActivity extends Activity {
     }
     void scheduledBanner(java.time.LocalDate day){
         LinearLayout bar=line();
-        bar.addView(text("زيارات يوم",15,INK),-2,-2);
-        TextView name=text(weekNames[day.getDayOfWeek().getValue()-1],16,GREEN);
+        bar.addView(text("زيارات يوم  ",14,SLATE),-2,-2);
+        TextView name=text(weekNames[day.getDayOfWeek().getValue()-1],17,INK);name.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
         TextView date=text(displayDay(day),15,INK);date.setTextDirection(View.TEXT_DIRECTION_LTR);
-        date.setPadding(dp(10),0,dp(10),0);date.setBackground(frost(16));
+        date.setPadding(dp(10),0,dp(10),0);date.setTextColor(SLATE);
         bar.addView(name,new LinearLayout.LayoutParams(0,-1,1));bar.addView(date,-2,dp(48));
         View.OnLongClickListener edit=v->{
             if(reading||locked(noon(day),java.time.ZonedDateTime.now(RIYADH)))return true;
@@ -2216,12 +2228,8 @@ public class MainActivity extends Activity {
         page.setPadding(dp(19),dp(14),dp(19),dp(24));
         page.addView(primary,-1,-2);
         FrameLayout space=new FrameLayout(this);
-        space.setMinimumHeight(dp(88));
+        space.setMinimumHeight(dp(24));
         primary.addView(space,new LinearLayout.LayoutParams(-1,-2,1));
-        View plus=glyph(2,"إضافة زيارة",GOLD,v->{if(!reading)show(2);});
-        plus.setBackground(jewel(0,22));plus.setElevation(dp(5));
-        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(62),dp(62),Gravity.BOTTOM|Gravity.LEFT);
-        pos.setMargins(dp(4),dp(12),0,dp(12));space.addView(plus,pos);
         int reserved=dp(14+24+56+6);
         scroll.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
             int min=Math.max(0,b-t-reserved);
@@ -2230,12 +2238,6 @@ public class MainActivity extends Activity {
     }
     void scanTable(){
         highlighted=null;hasScheduledSection=false;
-        cameraButton=glyph(0,"تصوير، اضغط مطولًا للاستيراد",WHITE,v->{laptop=false;capture();});
-        cameraButton.setBackground(jewel(1,18));cameraButton.setClipToOutline(true);
-        cameraButton.setOnLongClickListener(v->{pickSource(false);return true;});
-        LinearLayout.LayoutParams cameraPos=new LinearLayout.LayoutParams(dp(48),dp(48));
-        cameraPos.gravity=Gravity.CENTER_HORIZONTAL;cameraPos.topMargin=dp(6);
-        body.addView(cameraButton,cameraPos);
         note=text("",14,GREEN);note.setPadding(0,0,0,0);note.setIncludeFontPadding(false);add(note,-1,0);
         reviewPanel();
         draftArea=new LinearLayout(this);draftArea.setOrientation(LinearLayout.VERTICAL);add(draftArea,-1,0);
@@ -2265,43 +2267,52 @@ public class MainActivity extends Activity {
         }catch(JSONException e){note.setText("تعذّر عرض السجل");}
     }
     LinearLayout highlighted;
+    void expandVisit(LinearLayout item,boolean open){
+        item.setSelected(open);
+        item.setBackgroundColor(open?0xffedf0ff:WHITE);
+        item.getChildAt(1).setVisibility(open?View.VISIBLE:View.GONE);
+        View arrow=(View)item.getTag();
+        arrow.animate().rotation(open?180:0).setDuration(160).start();
+        if(open)item.post(()->item.requestRectangleOnScreen(new Rect(0,0,item.getWidth(),item.getHeight()),false));
+    }
     void highlight(LinearLayout item){
-        if(highlighted!=null){
-            highlighted.setSelected(false);highlighted.setBackground(frost(22));
-        }
-        if(highlighted==item){highlighted=null;return;}
-        highlighted=item;item.setSelected(true);
-        GradientDrawable strip=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-            new int[]{0xffdcf9fa,0xffe5e4ff,0xffd4d0ff});
-        strip.setStroke(dp(2),0xff6554db);strip.setCornerRadius(dp(22));
-        item.setBackground(strip);
+        if(highlighted!=null)expandVisit(highlighted,false);
+        highlighted=highlighted==item?null:item;
+        if(highlighted!=null)expandVisit(item,true);
     }
     void drawGrid(JSONArray saved)throws JSONException{
         if(saved.length()==0){add(text("لا توجد زيارات",15,SLATE),-1,32);return;}
+        LinearLayout grid=column();grid.setBackground(panel(WHITE,21));grid.setClipToOutline(true);
+        add(grid,-1,6);
         for(int j=saved.length()-1;j>=0;j--){
             JSONObject r=saved.getJSONObject(j);
-            LinearLayout item=column();item.setBackground(frost(22));item.setPadding(dp(6),dp(10),dp(6),dp(4));
-            LinearLayout head=line();head.setPadding(dp(7),0,dp(7),0);
-            TextView rank=text(String.valueOf(saved.length()-j),14,WHITE);
-            rank.setBackground(jewel(0,14));head.addView(rank,dp(36),dp(36));
-            LinearLayout person=column();person.setPadding(dp(6),0,dp(10),0);
-            TextView name=text(r.optString("person"),17,INK);name.setGravity(Gravity.RIGHT);person.addView(name,-1,-2);
-            String city=r.optString("city").trim();
-            if(!city.isEmpty()){
-                TextView place=text(city,13,SLATE);place.setGravity(Gravity.RIGHT);person.addView(place,-1,-2);
+            if(grid.getChildCount()>0){
+                View rule=new View(this);rule.setBackgroundColor(0xffe9ecf4);
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));
+                lp.setMargins(dp(14),0,dp(14),0);grid.addView(rule,lp);
             }
-            head.addView(person,new LinearLayout.LayoutParams(0,-2,1));
-            String program=r.optString("program");
-            if(!program.isEmpty()){
-                TextView type=text(program,12,0xff245577);type.setBackground(panel(0xbde0f5ff,13));
-                type.setMaxWidth(dp(115));type.setPadding(dp(8),dp(6),dp(8),dp(6));head.addView(type);
+            LinearLayout item=column();
+            LinearLayout row=line();row.setMinimumHeight(dp(80));row.setPadding(dp(10),dp(9),dp(12),dp(9));
+            TextView rank=text(String.valueOf(saved.length()-j),12,SLATE);
+            rank.setBackground(panel(0xfff0f3fa,10));rank.setMinWidth(dp(26));
+            row.addView(rank,-2,dp(28));
+            LinearLayout person=column();person.setPadding(dp(5),0,dp(9),0);
+            TextView name=text(r.optString("person"),16,INK);name.setGravity(Gravity.RIGHT);
+            person.addView(name,-1,-2);
+            String city=r.optString("city").trim(),program=r.optString("program").trim();
+            String sub=city+(city.isEmpty()||program.isEmpty()?"":"  ·  ")+program;
+            if(!sub.isEmpty()){
+                TextView subtitle=text(sub,12,SLATE);subtitle.setTypeface(Typeface.DEFAULT);
+                subtitle.setGravity(Gravity.RIGHT);person.addView(subtitle,-1,-2);
             }
-            item.addView(head,-1,-2);
+            row.addView(person,new LinearLayout.LayoutParams(0,-2,1));
             String phone=r.optString("phone").trim(),num=r.optString("num").trim();
             if(!phone.isEmpty()||!num.isEmpty()){
-                LinearLayout info=line();
+                LinearLayout info=column();
                 if(!phone.isEmpty()){
-                    TextView cell=text(phone,15,GREEN);cell.setTextDirection(View.TEXT_DIRECTION_LTR);cell.setMinHeight(dp(48));
+                    TextView cell=text(phone,14,0xff403ab3);cell.setTextDirection(View.TEXT_DIRECTION_LTR);
+                    cell.setSingleLine(true);cell.setAutoSizeTextTypeUniformWithConfiguration(10,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                    cell.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);
                     cell.setContentDescription("نسخ رقم الجوال "+phone);
                     cell.setOnClickListener(v->{
                         ClipboardManager clip=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
@@ -2314,18 +2325,26 @@ public class MainActivity extends Activity {
                         clip.setPrimaryClip(copy);
                         if(android.os.Build.VERSION.SDK_INT<33)message("تم النسخ");
                     });
-                    info.addView(cell,new LinearLayout.LayoutParams(0,-2,1.25f));
+                    info.addView(cell,-1,dp(44));
                 }
                 if(!num.isEmpty()){
-                    TextView code=text("زيارة  "+num,14,INK);code.setMinHeight(dp(44));
-                    info.addView(code,new LinearLayout.LayoutParams(0,-2,1));
+                    TextView code=text("زيارة  "+num,12,SLATE);code.setGravity(Gravity.LEFT);
+                    code.setTypeface(Typeface.DEFAULT);info.addView(code,-1,-2);
                 }
-                item.addView(info,-1,-2);
+                row.addView(info,new LinearLayout.LayoutParams(0,-2,.86f));
             }
-            View rule=new View(this);rule.setBackgroundColor(0x16504795);
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.setMargins(dp(10),dp(6),dp(10),0);item.addView(rule,lp);
-            item.addView(visitButtons(r),-1,-2);
-            item.setOnClickListener(v->highlight(item));add(item,-1,12);
+            View arrow=new View(this){
+                protected void onDraw(Canvas c){
+                    Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);pen.setColor(0xff7884a2);
+                    pen.setStrokeWidth(dp(2));pen.setStrokeCap(Paint.Cap.ROUND);
+                    c.drawLine(dp(4),dp(8),dp(9),dp(13),pen);c.drawLine(dp(9),dp(13),dp(14),dp(8),pen);
+                }
+            };
+            row.addView(arrow,dp(18),dp(22));item.setTag(arrow);
+            item.addView(row,-1,-2);
+            LinearLayout buttons=visitButtons(r);buttons.setVisibility(View.GONE);
+            item.addView(buttons,-1,-2);item.setOnClickListener(v->highlight(item));
+            grid.addView(item,-1,-2);
         }
     }
     String stateOf(JSONObject r){
