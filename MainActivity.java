@@ -2431,6 +2431,73 @@ public class MainActivity extends Activity {
         t.setAutoSizeTextTypeUniformWithConfiguration(7,size,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
         return t;
     }
+    String ziwoPackage(){
+        for(String id:new String[]{"com.ziwoagent","com.ziwo.appagent"})
+            if(getPackageManager().getLaunchIntentForPackage(id)!=null)return id;
+        return null;
+    }
+    boolean openDialTarget(Intent intent){
+        try{startActivity(intent);return true;}
+        catch(ActivityNotFoundException|SecurityException e){return false;}
+    }
+    void copyVisitPhone(String number){
+        ClipData data=ClipData.newPlainText("رقم الجوال",number);
+        if(android.os.Build.VERSION.SDK_INT>=33){
+            android.os.PersistableBundle flags=new android.os.PersistableBundle();
+            flags.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE,true);
+            data.getDescription().setExtras(flags);
+        }
+        ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(data);
+    }
+    void choosePhone(String raw,String person){
+        String number=localNumber(raw,true);
+        if(number==null||number.isEmpty()){message("تحقق من رقم الجوال");return;}
+        Uri tel=Uri.fromParts("tel",number,null);
+        String id=ziwoPackage();
+        LinearLayout card=column(),options=line();
+        android.app.Dialog dialog=visitSheet(card,number,person,INK);
+        card.addView(options,-1,-2);
+        for(int i=0;i<2;i++){
+            boolean ziwo=i==1;
+            LinearLayout tile=column();tile.setGravity(Gravity.CENTER);
+            tile.setBackground(panel(ziwo?0xffefecff:0xffdff7ef,17));
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(104),1);
+            lp.setMargins(dp(4),dp(5),dp(4),dp(4));options.addView(tile,lp);
+            int tint=ziwo?GREEN:0xff08765c;
+            android.graphics.drawable.Drawable icon=null;
+            if(ziwo&&id!=null)try{icon=getPackageManager().getApplicationIcon(id);}
+            catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
+            if(ziwo&&icon==null){
+                TextView z=text("Z",24,WHITE);z.setBackground(panel(GREEN,14));tile.addView(z,dp(42),dp(42));
+            }else{
+                ImageView image=new ImageView(this);
+                if(ziwo)image.setImageDrawable(icon);
+                else{image.setImageResource(android.R.drawable.ic_menu_call);image.setColorFilter(tint);}
+                tile.addView(image,dp(42),dp(42));
+            }
+            String label=ziwo?"ZIWO":"اتصال عادي";
+            TextView caption=text(label,16,tint);caption.setPadding(0,dp(6),0,0);tile.addView(caption,-1,-2);
+            tile.setContentDescription(label);
+            tile.setOnClickListener(v->{
+                dialog.dismiss();
+                if(!ziwo){
+                    Intent dial=new Intent(Intent.ACTION_DIAL,tel);
+                    android.telecom.TelecomManager tm=getSystemService(android.telecom.TelecomManager.class);
+                    String pkg=tm==null?null:tm.getDefaultDialerPackage();
+                    if(pkg!=null&&openDialTarget(new Intent(dial).setPackage(pkg)))return;
+                    if(!openDialTarget(dial))message("تعذر فتح الهاتف");
+                    return;
+                }
+                if(id==null){message("تطبيق ZIWO غير مثبت");return;}
+                for(String action:new String[]{Intent.ACTION_DIAL,Intent.ACTION_VIEW})
+                    if(openDialTarget(new Intent(action,tel).setPackage(id)))return;
+                Intent launch=getPackageManager().getLaunchIntentForPackage(id);
+                if(launch==null){message("تعذر فتح ZIWO");return;}
+                copyVisitPhone(number);
+                message(openDialTarget(launch)?"تم نسخ الرقم، الصقه في ZIWO":"تعذر فتح ZIWO");
+            });
+        }
+    }
     HorizontalScrollView visitPane(LinearLayout content){
         HorizontalScrollView pane=new HorizontalScrollView(this);
         pane.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
@@ -2467,19 +2534,10 @@ public class MainActivity extends Activity {
             for(int k=0;k<5;k++){
                 TextView group=gridText(values[k],new int[]{14,16,15,16,15}[k],k==3?0xff4036aa:k==0||k==4?0xff425883:0xff182950,k==3||k==4);
                 if(k==3&&!phone.isEmpty()){
-                    group.setContentDescription("نسخ رقم الجوال "+phone);
-                    group.setOnClickListener(v->{
-                        ClipboardManager clip=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
-                        android.content.ClipData copy=android.content.ClipData.newPlainText("رقم الجوال",phone);
-                        if(android.os.Build.VERSION.SDK_INT>=33){
-                            android.os.PersistableBundle flags=new android.os.PersistableBundle();
-                            flags.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE,true);
-                            copy.getDescription().setExtras(flags);
-                        }
-                        clip.setPrimaryClip(copy);
-                        if(android.os.Build.VERSION.SDK_INT<33)message("تم النسخ");
-                    });
-            }
+                    group.setContentDescription("اتصال "+phone);
+                    group.setOnClickListener(v->choosePhone(phone,values[1]));
+                    group.setOnLongClickListener(v->{copyVisitPhone(phone);if(android.os.Build.VERSION.SDK_INT<33)message("تم النسخ");return true;});
+                }
                 if(k==1||k==2||k==4){
                     String value=values[k];
                     group.setEllipsize(android.text.TextUtils.TruncateAt.END);
