@@ -2447,7 +2447,7 @@ public class MainActivity extends Activity {
                 c.drawCircle(w*.32f,h*.95f-(float)Math.sqrt(.422f*.422f-.28f*.28f)*w,dp(4),pen);
             }
         };
-        hero.addView(motif,new FrameLayout.LayoutParams(dp(147),-1,Gravity.LEFT));
+        hero.addView(motif,new FrameLayout.LayoutParams(dp(147),dp(roomyVisits?115:96),Gravity.LEFT|Gravity.BOTTOM));
         LinearLayout person=identity(r,true);
         person.setPadding(dp(67),dp(16),dp(19),dp(16));
         hero.addView(person,new FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL));
