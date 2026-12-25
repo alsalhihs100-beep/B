@@ -2155,13 +2155,29 @@ public class MainActivity extends Activity {
         GradientDrawable fog=panel(0xfff4fcff,32);fog.setStroke(dp(1),WHITE);hero.setBackground(fog);
         hero.setPadding(dp(12),0,dp(14),0);
         weekdayView=text("",17,INK);dateView=text("",17,INK);
-        TextView total=text(count+(count>=3&&count<=10?" زيارات":" زيارة"),14,0xff4036aa);
-        for(TextView t:new TextView[]{weekdayView,dateView,total}){
-            t.setMaxLines(1);t.setAutoSizeTextTypeUniformWithConfiguration(8,t==total?14:17,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
-            if(t!=total)t.setGravity(Gravity.CENTER_VERTICAL|(t==weekdayView?Gravity.LEFT:Gravity.RIGHT)); if(t==dateView)t.setPadding(0,0,dp(5),0);hero.addView(t,new LinearLayout.LayoutParams(0,-1,t==total?1.35f:t==dateView?2.25f:1.1f));
+        for(TextView t:new TextView[]{weekdayView,dateView}){
+            t.setMaxLines(1);
+            t.setAutoSizeTextTypeUniformWithConfiguration(8,17,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
+            t.setGravity(Gravity.CENTER_VERTICAL|(t==weekdayView?Gravity.LEFT:Gravity.RIGHT));
+            if(t==dateView)t.setPadding(0,0,dp(5),0);
+            hero.addView(t,new LinearLayout.LayoutParams(0,-1,t==dateView?2.25f:1.1f));
         }
-        FrameLayout pad=new FrameLayout(this);
-        pad.setPadding(dp(5),0,dp(5),0);pad.addView(hero);
+        LinearLayout pad=line();
+        pad.setPadding(dp(5),0,dp(5),0);
+        pad.addView(hero,new LinearLayout.LayoutParams(0,-1,1));
+        TextView total=text(String.valueOf(count),20,WHITE);
+        total.setContentDescription("عدد الزيارات "+count);
+        total.setGravity(Gravity.CENTER);
+        total.setMaxLines(1);
+        total.setAutoSizeTextTypeUniformWithConfiguration(8,20,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
+        GradientDrawable badge=new GradientDrawable();
+        badge.setShape(GradientDrawable.OVAL);
+        badge.setColor(0xff4036aa);
+        total.setBackground(badge);
+        total.setPadding(dp(4),0,dp(4),0);
+        LinearLayout.LayoutParams circle=new LinearLayout.LayoutParams(dp(50),dp(50));
+        circle.setMarginStart(dp(9));
+        pad.addView(total,circle);
         weekdayView.setOnLongClickListener(v->{pickWeekday();return true;});
         dateView.setOnLongClickListener(v->{pickDate();return true;});
         add(pad,50,6);refreshDay();
@@ -2343,7 +2359,8 @@ public class MainActivity extends Activity {
             TreeMap<java.time.LocalDate,JSONArray> groups=groupVisits(rows(),primary);
             roomyVisits=visitHeight()>=760&&primary.length()<=3;
             dayHeading(primary.length());
-            drawGrid(primary);
+            java.util.List<View[]> visitLines=new java.util.ArrayList<>();
+            drawGrid(primary,visitLines);
             groupPage=Math.min(groupPage,Math.max(0,(groups.size()-1)/MAX_DAYS));
             hasScheduledSection=!groups.isEmpty();
             if(hasScheduledSection)placeScheduledSection();
@@ -2351,7 +2368,7 @@ public class MainActivity extends Activity {
             for(Map.Entry<java.time.LocalDate,JSONArray> group:groups.entrySet()){
                 if(index++/MAX_DAYS!=groupPage)continue;
                 scheduledBanner(group.getKey());
-                drawGrid(group.getValue());
+                drawGrid(group.getValue(),visitLines);
             }
             if(groups.size()>MAX_DAYS){
                 int pages=(groups.size()+MAX_DAYS-1)/MAX_DAYS;
@@ -2507,7 +2524,7 @@ public class MainActivity extends Activity {
         pane.addView(content,new FrameLayout.LayoutParams(-2,-1));
         return pane;
     }
-    void drawGrid(JSONArray saved)throws JSONException{
+    void drawGrid(JSONArray saved,java.util.List<View[]> visitLines)throws JSONException{
         int width=getResources().getDisplayMetrics().widthPixels-2*dp(visitInset());
         int pinned=Math.min(dp(172),Math.max(dp(108),Math.round(width*.33f)));
         int pane=Math.max(dp(185),width-pinned-dp(4)-2);
@@ -2516,7 +2533,40 @@ public class MainActivity extends Activity {
         int city=pane-code-phoneWidth-2*gap;
         int key=dp(49),schedule=dp(70);
         int[] widths={dp(26),pinned-dp(26)-gap,city,phoneWidth,code,dp(115),key,schedule,key};
-        LinearLayout table=line(),fixed=column(),moving=column();
+        LinearLayout fixed=column(),moving=column();
+        LinearLayout table=new LinearLayout(this){
+            View active;
+            void focusLine(View selected){
+                if(active==selected)return;
+                active=selected;
+                for(View[] pair:visitLines){
+                    int state=selected==null||pair[0]==selected?VISIBLE:INVISIBLE;
+                    for(View part:pair)part.setVisibility(state);
+                }
+            }
+            @Override public boolean dispatchTouchEvent(MotionEvent e){
+                int action=e.getActionMasked();
+                if(action==MotionEvent.ACTION_DOWN){
+                    float y=e.getY()-fixed.getTop();
+                    for(int i=1;i<fixed.getChildCount();i++){
+                        View item=fixed.getChildAt(i);
+                        if(y>=item.getTop()&&y<item.getBottom()){
+                            focusLine(item);
+                            break;
+                        }
+                    }
+                }
+                boolean handled=super.dispatchTouchEvent(e);
+                if(!handled||action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)focusLine(null);
+                return handled;
+            }
+            @Override protected void onDetachedFromWindow(){
+                focusLine(null);
+                super.onDetachedFromWindow();
+            }
+        };
+        table.setGravity(Gravity.CENTER_VERTICAL);
+        table.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         table.addView(fixed,pinned,-2);
         LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(0,-2,1);space.setMarginStart(gap);
         table.addView(moving,space);add(table,-1,9);
@@ -2527,10 +2577,10 @@ public class MainActivity extends Activity {
         header.setOnTouchListener((v,e)->true);
         gridLine(fixed,keys,true);gridLine(moving,header,true);
         if(saved.length()==0){add(text("لا توجد زيارات",15,SLATE),-1,32);return;}
-        for(int j=saved.length()-1;j>=0;j--){
+        for(int j=0;j<saved.length();j++){
             JSONObject r=saved.getJSONObject(j);LinearLayout row=line(),identity=line();row.setTag(identity);
             String phone=displayPhone(visibleValue(r.optString("phone")));
-            String[] values={String.valueOf(saved.length()-j),visibleValue(r.optString("person")),visibleValue(r.optString("city")),phone,visibleValue(r.optString("num"))};
+            String[] values={String.valueOf(j+1),visibleValue(r.optString("person")),visibleValue(r.optString("city")),phone,visibleValue(r.optString("num"))};
             for(int k=0;k<5;k++){
                 TextView group=gridText(values[k],new int[]{14,16,15,16,15}[k],k==3?0xff4036aa:k==0||k==4?0xff425883:0xff182950,k==3||k==4);
                 if(k==3&&!phone.isEmpty()){
@@ -2560,6 +2610,7 @@ public class MainActivity extends Activity {
                 return false;
             });
             gridLine(moving,details,false);
+            visitLines.add(new View[]{identity,details});
             View name=identity.getChildAt(1);
             name.setOnClickListener(v->{
                 header.setTag(details);header.scrollTo(details.getScrollX(),0);
