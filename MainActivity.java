@@ -2418,7 +2418,7 @@ public class MainActivity extends Activity {
         if(part.getChildCount()>0)lp.setMarginStart(dp(4));
         part.addView(field,lp);
     }
-    void gridLine(LinearLayout parent,LinearLayout part,boolean header){
+    void gridLine(LinearLayout parent,View part,boolean header){
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(header?40:56));
         if(!header)lp.topMargin=dp(9);
         parent.addView(part,lp);
@@ -2431,6 +2431,15 @@ public class MainActivity extends Activity {
         t.setAutoSizeTextTypeUniformWithConfiguration(7,size,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
         return t;
     }
+    HorizontalScrollView visitPane(LinearLayout content){
+        HorizontalScrollView pane=new HorizontalScrollView(this);
+        pane.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        pane.setHorizontalScrollBarEnabled(false);
+        pane.setHorizontalFadingEdgeEnabled(false);
+        pane.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        pane.addView(content,new FrameLayout.LayoutParams(-2,-1));
+        return pane;
+    }
     void drawGrid(JSONArray saved)throws JSONException{
         int width=getResources().getDisplayMetrics().widthPixels-2*dp(visitInset());
         int pinned=Math.min(dp(172),Math.max(dp(108),Math.round(width*.33f)));
@@ -2442,19 +2451,12 @@ public class MainActivity extends Activity {
         int[] widths={dp(26),pinned-dp(26)-gap,city,phoneWidth,code,key,schedule,key};
         LinearLayout table=line(),fixed=column(),moving=column();
         table.addView(fixed,pinned,-2);
-        HorizontalScrollView scroll=new HorizontalScrollView(this);
-        scroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        scroll.setHorizontalFadingEdgeEnabled(false);
-        scroll.setScrollbarFadingEnabled(false);
-        scroll.setHorizontalScrollBarEnabled(true);
-        scroll.setPadding(0,0,0,dp(9));fixed.setPadding(0,0,0,dp(9));
-        scroll.addView(moving,new FrameLayout.LayoutParams(-2,-2));
         LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(0,-2,1);space.setMarginStart(gap);
-        table.addView(scroll,space);add(table,-1,9);
+        table.addView(moving,space);add(table,-1,9);
         LinearLayout labels=line(),keys=line();
         String[] captions={"#","الاسم","المدينة","الجوال","رقم الزيارة","تنفيذ","إعادة جدولة","إلغاء"};
         for(int i=0;i<8;i++)gridCell(i<2?keys:labels,gridText(captions[i],14,0xff273b62,false),widths[i]);
-        gridLine(fixed,keys,true);gridLine(moving,labels,true);
+        gridLine(fixed,keys,true);gridLine(moving,visitPane(labels),true);
         if(saved.length()==0){add(text("لا توجد زيارات",15,SLATE),-1,32);return;}
         for(int j=saved.length()-1;j>=0;j--){
             JSONObject r=saved.getJSONObject(j);LinearLayout row=line(),identity=line();row.setTag(identity);
@@ -2485,7 +2487,40 @@ public class MainActivity extends Activity {
             }
             visitButtons(row,r,widths);
             tintVisit(row,false);identity.setOnClickListener(v->markVisit(row));
-            gridLine(fixed,identity,false);gridLine(moving,row,false);
+            gridLine(fixed,identity,false);HorizontalScrollView details=visitPane(row);
+            gridLine(moving,details,false);
+            View name=identity.getChildAt(1);
+            name.setOnClickListener(v->{
+                int end=Math.max(0,row.getWidth()-details.getWidth());
+                details.smoothScrollTo(details.getScrollX()>end/2?0:end,0);
+            });
+            name.setOnTouchListener(new View.OnTouchListener(){
+                float x,y; int start; boolean drag;
+                final int slop=ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
+                public boolean onTouch(View v,MotionEvent e){
+                    float dx=x-e.getRawX();
+                    switch(e.getActionMasked()){
+                        case MotionEvent.ACTION_DOWN:
+                            x=e.getRawX(); y=e.getRawY(); start=details.getScrollX(); drag=false; break;
+                        case MotionEvent.ACTION_MOVE:
+                            if(!drag && Math.abs(dx)>slop && Math.abs(dx)>Math.abs(y-e.getRawY())){
+                                drag=true; v.cancelLongPress(); v.setPressed(false);
+                                v.getParent().requestDisallowInterceptTouchEvent(true);
+                            }
+                            if(drag)details.scrollTo(start+Math.round(dx),0);
+                            break;
+                        case MotionEvent.ACTION_UP:
+                        case MotionEvent.ACTION_CANCEL:
+                            if(drag){
+                                MotionEvent cancel=MotionEvent.obtain(e);
+                                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                                v.onTouchEvent(cancel);cancel.recycle();
+                                return true;
+                            }
+                    }
+                    return drag;
+                }
+            });
             row.setOnClickListener(v->markVisit(row));
         }
     }
