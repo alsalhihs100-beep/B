@@ -410,9 +410,6 @@ public class MainActivity extends Activity {
         loginInfo=text("",14,WHITE);loginInfo.setSingleLine(false);loginInfo.setMaxLines(6);
         loginInfo.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         stack.addView(loginInfo,-1,-2);
-        alternateGoogle=action("اختيار الحساب عبر Google Play",WHITE,NIGHT,v->playAccount());
-        alternateGoogle.setVisibility(View.GONE);
-        stack.addView(alternateGoogle,-1,dp(50));
         stack.addView(new View(this),1,dp(14));
         enterButton=action("دخول محلي",GOLD,NIGHT,v->openProfile(""));
         enterButton.setBackground(jewel(0,26));enterButton.setTextColor(WHITE);stack.addView(enterButton,-1,dp(56));
@@ -582,7 +579,6 @@ public class MainActivity extends Activity {
     void loginBusy(boolean busy){
         enterButton.setEnabled(!busy);
         googleButton.setEnabled(!busy);
-        alternateGoogle.setEnabled(!busy);
         googleButton.setText(busy?"جارٍ تسجيل الدخول…":"الدخول بحساب Google");
     }
     TextView loginInfo;
@@ -592,7 +588,6 @@ public class MainActivity extends Activity {
         loginAttempt++;
         loginBusy(false);
         loginInfo.setText(reason);
-        if(auth!=null)alternateGoogle.setVisibility(View.VISIBLE);
     }
     void chooseGoogle(){
         if(auth==null)initGoogle();
@@ -614,7 +609,7 @@ public class MainActivity extends Activity {
                 signal.cancel();
             }
         },60000);
-        requestAccount(attempt,false);
+        requestAccount(attempt,true);
     }
     boolean currentLogin(int id){
         return id==loginAttempt&&screen==0&&!isDestroyed()&&!isFinishing();
@@ -640,23 +635,6 @@ public class MainActivity extends Activity {
                 loginAttempt++;loginBusy(false);openProfile(user.getEmail());
             });
     }
-    Button alternateGoogle;
-    int playAttempt=-1;
-    @SuppressWarnings("deprecation")
-    void playAccount(){
-        if(auth==null||webId==null){loginError("إعدادات Firebase غير متاحة");return;}
-        try{
-            loginBusy(true);
-            loginInfo.setText("اختر حسابك عبر خدمات Google Play");
-            playAttempt=++loginAttempt;
-            com.google.android.gms.auth.api.signin.GoogleSignInOptions options=
-                new com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(
-                    com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN)
-                    .requestEmail().requestIdToken(webId).build();
-            startActivityForResult(com.google.android.gms.auth.api.signin.GoogleSignIn
-                .getClient(this,options).getSignInIntent(),88);
-        }catch(Exception e){loginError("تعذّر فتح خدمات Google Play");}
-    }
     void requestAccount(int id,boolean all){
         try{
             androidx.credentials.GetCredentialRequest.Builder builder=new androidx.credentials.GetCredentialRequest.Builder();
@@ -675,10 +653,17 @@ public class MainActivity extends Activity {
                     }
                     public void onError(androidx.credentials.exceptions.GetCredentialException e){
                         if(!currentLogin(id))return;
-                        if(e instanceof androidx.credentials.exceptions.GetCredentialCancellationException){
-                            loginError("لم يكتمل اختيار الحساب. جرّب الخيار الثاني أدناه");return;
+                        String detail=String.valueOf(e.getMessage());
+                        if(detail.contains("28444")||detail.contains("DEVELOPER_ERROR")||detail.contains("10:")){
+                            loginError("رفض Google إعداد التطبيق. تحقق من حزمة Android وبصمة SHA-1 في Firebase");return;
                         }
-                        if(!all&&e instanceof androidx.credentials.exceptions.NoCredentialException){requestAccount(id,true);return;}
+                        if(e instanceof androidx.credentials.exceptions.GetCredentialCancellationException){
+                            loginError("لم يكتمل اختيار الحساب. إذا لم تظهر الحسابات، تحقق من بصمة التطبيق في Firebase");return;
+                        }
+                        if(!all&&e instanceof androidx.credentials.exceptions.NoCredentialException){
+                            loginError("لم يتوفر حساب. أضف حساب Google في إعدادات الجهاز ثم أعد المحاولة");return;
+                        }
+                        if(all&&e instanceof androidx.credentials.exceptions.NoCredentialException){requestAccount(id,false);return;}
                         loginError("تعذّر فتح الحسابات. تحقق من حساب Google وإعدادات التطبيق • "+e.getClass().getSimpleName());
                     }
                 });
@@ -796,10 +781,7 @@ public class MainActivity extends Activity {
         getSharedPreferences("entry",0).edit().putBoolean("signedOut",true).apply();
         loginAttempt++;
         if(accountRequest!=null)accountRequest.cancel();
-        try{
-            com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(this,
-                com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN).signOut();
-        }catch(Exception ignored){}
+
         try{
             androidx.credentials.CredentialManager.create(this).clearCredentialStateAsync(
                 new androidx.credentials.ClearCredentialStateRequest(),new android.os.CancellationSignal(),this::runOnUiThread,
@@ -1577,20 +1559,6 @@ public class MainActivity extends Activity {
     }
     protected void onActivityResult(int code,int result,Intent data){
         super.onActivityResult(code,result,data);
-        if(code==88){
-            if(!currentLogin(playAttempt))return;
-            try{
-                com.google.android.gms.auth.api.signin.GoogleSignInAccount account=
-                    com.google.android.gms.auth.api.signin.GoogleSignIn.getSignedInAccountFromIntent(data)
-                        .getResult(com.google.android.gms.common.api.ApiException.class);
-                verifyGoogle(account.getIdToken());
-            }catch(com.google.android.gms.common.api.ApiException e){
-                int status=e.getStatusCode();
-                loginError(status==10?"Google 10 • تحقق من تسجيل الحزمة وبصمة SHA-1 في Firebase":
-                    status==12501?"لم يكتمل اختيار الحساب • Google 12501":"تعذّر الدخول • Google "+status);
-            }catch(Exception e){loginError("تعذّر قراءة الحساب من خدمات Google Play");}
-            return;
-        }
         if(code==96){if(result==RESULT_OK&&data!=null)analyzeImage(data.getData());return;}
         if(code==94){
             if(!syncing||!profile.equals(pendingAccount))return;
