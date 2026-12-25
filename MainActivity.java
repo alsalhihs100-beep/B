@@ -2434,10 +2434,10 @@ public class MainActivity extends Activity {
     void drawGrid(JSONArray saved)throws JSONException{
         int width=getResources().getDisplayMetrics().widthPixels-2*dp(visitInset());
         int pinned=Math.min(dp(172),Math.max(dp(108),Math.round(width*.33f)));
-        int pane=Math.max(dp(204),width-pinned-dp(4));
-        int gap=dp(4),code=Math.max(dp(62),Math.round(pane*.26f));
-        int phoneWidth=Math.max(dp(116),Math.round(pane*.46f));
-        int city=Math.max(dp(66),pane-code-phoneWidth-2*gap);
+        int pane=Math.max(dp(185),width-pinned-dp(4)-2);
+        int gap=dp(4),code=Math.round(pane*.26f);
+        int phoneWidth=Math.round(pane*.44f);
+        int city=pane-code-phoneWidth-2*gap;
         int key=dp(49),schedule=dp(70);
         int[] widths={dp(26),pinned-dp(26)-gap,city,phoneWidth,code,key,schedule,key};
         LinearLayout table=line(),fixed=column(),moving=column();
