@@ -948,7 +948,7 @@ public class MainActivity extends Activity {
                 day=override==null?primaryDay(p,today):override.longValue();
                 for(int i=0;i<data.length();i++){
                     JSONObject r=data.getJSONObject(i);
-                    if(inPrimary(r))r.put("primaryDay",day);
+                    if(inPrimary(r)&&!r.has("primaryDay"))r.put("primaryDay",day);
                 }
             }catch(JSONException e){return false;}
             boolean active=false;
@@ -1155,6 +1155,7 @@ public class MainActivity extends Activity {
             for(int i=0;i<4;i++)row.put(names[i],fields[i].getText().toString().trim());
             row.put("num",localNumber(row.optString("num"),false));row.put("phone",localNumber(row.optString("phone"),true));
             row.put("program",plans[choice]); row.put("time",System.currentTimeMillis());
+            row.put("primaryDay",headingDate().toEpochDay());
             all.put(row);
             if(persist(all)){
                 for(EditText f:fields)f.setText("");
@@ -2212,6 +2213,10 @@ public class MainActivity extends Activity {
         return day.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US)
             .withDecimalStyle(java.time.format.DecimalStyle.STANDARD.withZeroDigit('٠'))).replace("-", "\u200e-\u200e");
     }
+    java.time.LocalDate renderedDay;
+    boolean manualDay(){
+        return store().getLong("viewSelectedOn",Long.MIN_VALUE)==businessDay(java.time.ZonedDateTime.now(RIYADH));
+    }
     java.time.LocalDate headingDate(){
         synchronized(DATA){
             SharedPreferences prefs=store();
@@ -2220,36 +2225,34 @@ public class MainActivity extends Activity {
                 rollover();
                 long day=primaryDay(prefs,today);
                 prefs.edit().putLong("headingDay",day).putLong("checkedDay",today).apply();
-                return java.time.LocalDate.ofEpochDay(day);
+                return java.time.LocalDate.ofEpochDay(manualDay()?prefs.getLong("viewDay",day):day);
             }catch(JSONException e){return java.time.LocalDate.ofEpochDay(today);}
         }
     }
     void refreshDay(){
         if(screen!=7||weekdayView==null)return;
         java.time.LocalDate day=headingDate();
-        weekdayView.setText(weekNames[day.getDayOfWeek().getValue()-1]+"،");
+        weekdayView.setText(weekNames[day.getDayOfWeek().getValue()-1]+"  ▾");
         dateView.setTextDirection(View.TEXT_DIRECTION_RTL);
-        dateView.setText(day.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM uuuu",new Locale("ar"))));
+        dateView.setText(day.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM uuuu",new Locale("ar")))+"  ▾");
+        weekdayView.setContentDescription("تغيير اليوم "+weekdayView.getText());
+        dateView.setContentDescription("تغيير التاريخ "+dateView.getText());
     }
     void saveDay(java.time.LocalDate value){
-        synchronized(DATA){
-            try{
-                long day=value==null?businessDay(java.time.ZonedDateTime.now(RIYADH)):value.toEpochDay();
-                JSONArray current=rows();
-                boolean same=current.toString().equals(displayedVisits);
-                if(persist(current,day)){
-                    if(same)displayedVisits=current.toString();
-                    refreshDay();
-                }else message("تعذّر حفظ التاريخ");
-            }catch(JSONException e){message("تعذّر حفظ التاريخ");}
-        }
+        if(reading){message("انتظر انتهاء القراءة");return;}
+        SharedPreferences.Editor e=store().edit();
+        if(value==null)e.remove("viewSelectedOn").remove("viewDay");
+        else e.putLong("viewSelectedOn",businessDay(java.time.ZonedDateTime.now(RIYADH))).putLong("viewDay",value.toEpochDay());
+        e.apply();
+        groupPage=0;
+        show(7);
     }
     void pickWeekday(){
         java.time.LocalDate day=headingDate();
         int start=day.getDayOfWeek().getValue()-1;
         int[] selected={start};
         new android.app.AlertDialog.Builder(this).setSingleChoiceItems(weekNames,start,(dialog,i)->selected[0]=i)
-            .setPositiveButton("حفظ",(dialog,i)->saveDay(java.time.LocalDate.now(RIYADH).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.of(selected[0]+1)))))
+            .setPositiveButton("حفظ",(dialog,i)->saveDay(selected[0]==start?day:java.time.LocalDate.now(RIYADH).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.of(selected[0]+1)))))
             .setNeutralButton("تلقائي",(dialog,i)->saveDay(null)).setNegativeButton("إلغاء",null).show();
     }
     void pickDate(){
@@ -2263,16 +2266,19 @@ public class MainActivity extends Activity {
     }
     void dayHeading(int count){
         LinearLayout hero=line();
-        GradientDrawable fog=panel(0xfff4fcff,32);fog.setStroke(dp(1),WHITE);hero.setBackground(fog);
-        hero.setPadding(dp(12),0,dp(14),0);
         weekdayView=text("",17,INK);dateView=text("",17,INK);
         for(TextView t:new TextView[]{weekdayView,dateView}){
             t.setMaxLines(1);
             t.setAutoSizeTextTypeUniformWithConfiguration(8,17,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
-            t.setGravity(Gravity.CENTER_VERTICAL|(t==weekdayView?Gravity.LEFT:Gravity.RIGHT));
-            if(t==dateView)t.setPadding(0,0,dp(5),0);
-            hero.addView(t,new LinearLayout.LayoutParams(0,-1,t==dateView?2.25f:1.1f));
+            t.setGravity(Gravity.CENTER);
+            t.setPadding(dp(5),0,dp(5),0);
+            GradientDrawable bg=panel(0xfff4fcff,25);bg.setStroke(dp(1),WHITE);t.setBackground(bg);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,t==dateView?1.85f:1f);
+            if(t==dateView)lp.setMarginStart(dp(6));
+            hero.addView(t,lp);
         }
+        weekdayView.setOnClickListener(v->pickWeekday());
+        dateView.setOnClickListener(v->pickDate());
         LinearLayout pad=line();
         pad.setPadding(dp(5),0,dp(5),0);
         pad.addView(hero,new LinearLayout.LayoutParams(0,-1,1));
@@ -2295,7 +2301,7 @@ public class MainActivity extends Activity {
     }
     final Runnable dayTick=new Runnable(){
         public void run(){
-            if(screen==7&&rollover())show(7);
+            if(screen==7&&(rollover()||!headingDate().equals(renderedDay)))show(7);
             refreshDay();
             if(screen==7)refreshLocks();
             java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
@@ -2331,6 +2337,17 @@ public class MainActivity extends Activity {
             else groups.computeIfAbsent(scheduledDay(stamp),k->new JSONArray()).put(entry);
         }
         return groups;
+    }
+    static JSONArray forDay(JSONArray entries,long day,long fallback)throws JSONException{
+        JSONArray result=new JSONArray();
+        for(int i=0;i<entries.length();i++){
+            JSONObject row=entries.getJSONObject(i);
+            if(row.has("deletedId")||completed(row)>0)continue;
+            long stamp=row.optLong("scheduled");
+            long assigned=stamp>0?scheduledDay(stamp).toEpochDay():row.optLong("primaryDay",fallback);
+            if(assigned==day)result.put(row);
+        }
+        return result;
     }
     static final int MAX_DAYS=3;
     int groupPage;
@@ -2469,7 +2486,14 @@ public class MainActivity extends Activity {
             JSONArray primary=new JSONArray();
             JSONArray visibleRows=rows();
             displayedVisits=visibleRows.toString();
-            TreeMap<java.time.LocalDate,JSONArray> groups=groupVisits(visibleRows,primary);
+            renderedDay=headingDate();
+            long fallback=primaryDay(store(),businessDay(java.time.ZonedDateTime.now(RIYADH)));
+            primary=forDay(visibleRows,renderedDay.toEpochDay(),fallback);
+            TreeMap<java.time.LocalDate,JSONArray> groups=new TreeMap<>();
+            if(!manualDay()){
+                groups=groupVisits(visibleRows,new JSONArray());
+                groups.remove(renderedDay);
+            }
             roomyVisits=visitHeight()>=760&&primary.length()<=3;
             dayHeading(primary.length());
             VisitScroll visitLines=new VisitScroll();
@@ -3234,7 +3258,7 @@ public class MainActivity extends Activity {
                 String id=digits(d[2]);
                 if(!id.isEmpty()&&!id.matches("7[0-9]{5,6}")){inputs.get(j)[2].setError("رقم الزيارة ٦ أو ٧ خانات يبدأ بـ٧");inputs.get(j)[2].requestFocus();return;}
                 if(!id.isEmpty()&&!known.add(id)){skipped++;continue;}
-                all.put(new JSONObject().put("person",d[0]).put("city",d[1]).put("phone",displayPhone(d[3])).put("num",id).put("program",d.length>4&&plans[2].equals(d[4])?plans[2]:plans[1]).put("time",System.currentTimeMillis()));
+                all.put(new JSONObject().put("primaryDay",headingDate().toEpochDay()).put("person",d[0]).put("city",d[1]).put("phone",displayPhone(d[3])).put("num",id).put("program",d.length>4&&plans[2].equals(d[4])?plans[2]:plans[1]).put("time",System.currentTimeMillis()));
                 added++;
             }
             if(added==0){note.setText(skipped>0?"أرقام الزيارات محفوظة مسبقًا":"أدخل بيانات الزيارة");return;}
