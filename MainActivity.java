@@ -710,50 +710,43 @@ public class MainActivity extends Activity {
     boolean leaving;
     void accountPanel(View anchor){
         if(leaving)return;
-        android.app.Dialog popup=new android.app.Dialog(this,android.R.style.Theme_Material_Light_Dialog_NoActionBar);
-        LinearLayout card=column();
-        GradientDrawable glass=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[]{0xfaffffff,0xe7f0eeff,0xf1ebfcfa});
-        glass.setStroke(dp(1),0xeeffffff);glass.setCornerRadius(dp(26));
-        card.setBackground(glass);card.setClipToOutline(true);card.setPadding(dp(12),dp(14),dp(12),dp(12));
-        TextView badge=text(profile.isEmpty()?"M":profile.substring(0,1).toUpperCase(Locale.ROOT),24,WHITE);
-        badge.setBackground(jewel(0,30));
-        LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(dp(60),dp(60));bp.gravity=Gravity.CENTER_HORIZONTAL;bp.bottomMargin=dp(8);
-        card.addView(badge,bp);
-        TextView mail=text(profile.isEmpty()?"حساب محلي":profile,16,INK);mail.setSingleLine(true);mail.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        mail.setTextDirection(View.TEXT_DIRECTION_LTR);card.addView(mail,-1,dp(28));
-        syncLabel=text(profile.isEmpty()?"":cloud,12,SLATE);card.addView(syncLabel,-1,-2);if(profile.isEmpty())syncLabel.setVisibility(View.GONE);
-        String[] names={profile.isEmpty()?"GOOGLE":"مزامنة","مكتبتي","تسجيل خروج"};
+        LinearLayout card=line();
+        card.setPadding(dp(6),dp(5),dp(6),dp(5));
+        card.setBackground(panel(0xfff8faff,22));
+        android.widget.PopupWindow popup=new android.widget.PopupWindow(card,dp(156),dp(58),true);
+        popup.setOutsideTouchable(true);
+        popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        popup.setElevation(dp(8));
+        String[] names={profile.isEmpty()?"الدخول بحساب Google":"مزامنة","مكتبتي","تسجيل خروج"};
         for(int i=0;i<3;i++){
             final int selected=i;
-            int tone=i==2?0xffb62f53:GREEN;
-            LinearLayout entry=line();
-            entry.setPadding(dp(9),0,dp(10),0);
+            FrameLayout entry=new FrameLayout(this);
+            entry.setContentDescription(names[i]);
+            entry.setTooltipText(names[i]);
+            entry.setFocusable(true);
             entry.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(0x255147d8),panel(i==2?0xffffedf2:0xdfffffff,17),null));
+                android.content.res.ColorStateList.valueOf(0x255147d8),panel(0x00ffffff,18),null));
             View icon=gem(new int[]{10,4,12}[i],names[i],i==0?1:i==1?0:3);
-            icon.setClickable(false);icon.setFocusable(false);icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            entry.addView(icon,dp(36),dp(36));
-            TextView title=text(names[i],16,i==2?tone:INK);
-            title.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);title.setPadding(0,0,dp(8),0);
-            entry.addView(title,new LinearLayout.LayoutParams(0,-1,1));
+            if(i==0&&profile.isEmpty()){
+                TextView google=text("G",19,WHITE);
+                google.setGravity(Gravity.CENTER);
+                google.setBackground(jewel(1,13));
+                google.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                icon=google;
+            }
+            entry.addView(icon,new FrameLayout.LayoutParams(dp(34),dp(34),Gravity.CENTER));
             entry.setOnClickListener(v->{
-                if(selected==0&&profile.isEmpty()){popup.dismiss();show(0);googleButton.post(()->{if(screen==0)chooseGoogle();});return;}if(selected==0){if(!syncing)autoSync(true);return;}
                 popup.dismiss();
+                if(selected==0){
+                    if(profile.isEmpty()){show(0);googleButton.post(()->{if(screen==0)chooseGoogle();});}
+                    else if(!syncing)autoSync(true);
+                    return;
+                }
                 if(selected==1)show(3);else if(profile.isEmpty())closeAccount(true);else syncAndExit();
             });
-            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(56));p.topMargin=dp(6);card.addView(entry,p);
+            card.addView(entry,dp(48),dp(48));
         }
-        ScrollView accountScroll=new ScrollView(this);accountScroll.addView(card);popup.setContentView(accountScroll);popup.setCanceledOnTouchOutside(true);
-        popup.setOnDismissListener(d->syncLabel=null);
-        Window w=popup.getWindow();
-        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        w.setDimAmount(.26f);w.setGravity(Gravity.CENTER);
-        WindowManager.LayoutParams pos=w.getAttributes();
-        if(android.os.Build.VERSION.SDK_INT>=31){pos.flags|=WindowManager.LayoutParams.FLAG_BLUR_BEHIND;pos.setBlurBehindRadius(dp(12));}
-        w.setAttributes(pos);
-        popup.show();
-        w.setLayout(Math.min(dp(334),getResources().getDisplayMetrics().widthPixels-dp(40)),-2);
+        popup.showAsDropDown(anchor,0,dp(6),Gravity.LEFT);
     }
     void syncAndExit(){
         if(leaving)return;
@@ -2438,7 +2431,7 @@ public class MainActivity extends Activity {
             TreeMap<java.time.LocalDate,JSONArray> groups=groupVisits(rows(),primary);
             roomyVisits=visitHeight()>=760&&primary.length()<=3;
             dayHeading(primary.length());
-            java.util.List<View[]> visitLines=new java.util.ArrayList<>();
+            VisitScroll visitLines=new VisitScroll();
             drawGrid(primary,visitLines);
             groupPage=Math.min(groupPage,Math.max(0,(groups.size()-1)/MAX_DAYS));
             hasScheduledSection=!groups.isEmpty();
@@ -2594,16 +2587,31 @@ public class MainActivity extends Activity {
             });
         }
     }
+    class VisitScroll {
+        final java.util.List<HorizontalScrollView> panes=new java.util.ArrayList<>();
+        boolean updating;
+        void connect(HorizontalScrollView view){
+            panes.add(view);
+            view.setOnScrollChangeListener((source,x,y,oldX,oldY)->{
+                if(updating)return;
+                updating=true;
+                try{
+                    for(HorizontalScrollView other:panes)
+                        if(other!=source&&other.getScrollX()!=x)other.scrollTo(x,0);
+                }finally{updating=false;}
+            });
+        }
+    }
     HorizontalScrollView visitPane(LinearLayout content){
         HorizontalScrollView pane=new HorizontalScrollView(this);
         pane.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         pane.setHorizontalScrollBarEnabled(false);
         pane.setHorizontalFadingEdgeEnabled(false);
         pane.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        pane.addView(content,new FrameLayout.LayoutParams(-2,-1));
+        pane.addView(content,new FrameLayout.LayoutParams(-2,-2));
         return pane;
     }
-    void drawGrid(JSONArray saved,java.util.List<View[]> visitLines)throws JSONException{
+    void drawGrid(JSONArray saved,VisitScroll visitLines)throws JSONException{
         int width=getResources().getDisplayMetrics().widthPixels-2*dp(visitInset());
         int pinned=Math.min(dp(172),Math.max(dp(108),Math.round(width*.33f)));
         int pane=Math.max(dp(185),width-pinned-dp(4)-2);
@@ -2613,48 +2621,17 @@ public class MainActivity extends Activity {
         int key=dp(49),schedule=dp(70);
         int[] widths={dp(26),pinned-dp(26)-gap,city,phoneWidth,code,dp(115),key,schedule,key};
         LinearLayout fixed=column(),moving=column();
-        LinearLayout table=new LinearLayout(this){
-            View active;
-            void focusLine(View selected){
-                if(active==selected)return;
-                active=selected;
-                for(View[] pair:visitLines){
-                    int state=selected==null||pair[0]==selected?VISIBLE:INVISIBLE;
-                    for(View part:pair)part.setVisibility(state);
-                }
-            }
-            @Override public boolean dispatchTouchEvent(MotionEvent e){
-                int action=e.getActionMasked();
-                if(action==MotionEvent.ACTION_DOWN){
-                    float y=e.getY()-fixed.getTop();
-                    for(int i=1;i<fixed.getChildCount();i++){
-                        View item=fixed.getChildAt(i);
-                        if(y>=item.getTop()&&y<item.getBottom()){
-                            focusLine(item);
-                            break;
-                        }
-                    }
-                }
-                boolean handled=super.dispatchTouchEvent(e);
-                if(!handled||action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL)focusLine(null);
-                return handled;
-            }
-            @Override protected void onDetachedFromWindow(){
-                focusLine(null);
-                super.onDetachedFromWindow();
-            }
-        };
-        table.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout table=line();
+        HorizontalScrollView details=visitPane(moving);
+        visitLines.connect(details);
         table.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         table.addView(fixed,pinned,-2);
         LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(0,-2,1);space.setMarginStart(gap);
-        table.addView(moving,space);add(table,-1,9);
+        table.addView(details,space);add(table,-1,9);
         LinearLayout labels=line(),keys=line();
         String[] captions={"#","الاسم","المدينة","الجوال","رقم الزيارة","نوع الزيارة","تنفيذ","إعادة جدولة","إلغاء"};
         for(int i=0;i<widths.length;i++)gridCell(i<2?keys:labels,gridText(captions[i],14,0xff273b62,false),widths[i]);
-        HorizontalScrollView header=visitPane(labels);
-        header.setOnTouchListener((v,e)->true);
-        gridLine(fixed,keys,true);gridLine(moving,header,true);
+        gridLine(fixed,keys,true);gridLine(moving,labels,true);
         if(saved.length()==0){add(text("لا توجد زيارات",15,SLATE),-1,32);return;}
         for(int j=0;j<saved.length();j++){
             JSONObject r=saved.getJSONObject(j);LinearLayout row=line(),identity=line();row.setTag(identity);
@@ -2677,25 +2654,10 @@ public class MainActivity extends Activity {
             gridCell(row,gridText(visibleValue(r.optString("program")),14,0xff182950,false),widths[5]);
             visitButtons(row,r,widths);
             tintVisit(row,false);identity.setOnClickListener(v->markVisit(row));
-            gridLine(fixed,identity,false);HorizontalScrollView details=visitPane(row);
-            details.setOnScrollChangeListener((v,x,y,oldX,oldY)->{
-                if(header.getTag()==details)header.scrollTo(x,0);
-            });
-            details.setOnTouchListener((v,e)->{
-                if(e.getActionMasked()==MotionEvent.ACTION_DOWN || e.getActionMasked()==MotionEvent.ACTION_MOVE){
-                    header.setTag(details);
-                    header.scrollTo(details.getScrollX(),0);
-                }
-                return false;
-            });
-            gridLine(moving,details,false);
-            visitLines.add(new View[]{identity,details});
+            gridLine(fixed,identity,false);
+            gridLine(moving,row,false);
             View name=identity.getChildAt(1);
-            name.setOnClickListener(v->{
-                header.setTag(details);header.scrollTo(details.getScrollX(),0);
-                int end=Math.max(0,row.getWidth()-details.getWidth());
-                details.smoothScrollTo(details.getScrollX()>end/2?0:end,0);
-            });
+            name.setOnClickListener(v->markVisit(row));
             name.setOnTouchListener(new View.OnTouchListener(){
                 float x,y; int start; boolean drag;
                 final int slop=ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
@@ -2703,7 +2665,7 @@ public class MainActivity extends Activity {
                     float dx=x-e.getRawX();
                     switch(e.getActionMasked()){
                         case MotionEvent.ACTION_DOWN:
-                            header.setTag(details);header.scrollTo(details.getScrollX(),0);
+                            
                             x=e.getRawX(); y=e.getRawY(); start=details.getScrollX(); drag=false; break;
                         case MotionEvent.ACTION_MOVE:
                             if(!drag && Math.abs(dx)>slop && Math.abs(dx)>Math.abs(y-e.getRawY())){
