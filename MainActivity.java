@@ -113,7 +113,7 @@ public class MainActivity extends Activity {
         Intent incoming=getIntent();
         if(saved==null&&Intent.ACTION_SEND.equals(incoming.getAction())&&incoming.getType()!=null&&incoming.getType().startsWith("video/")){
             show(7);importMedia((Uri)incoming.getParcelableExtra(Intent.EXTRA_STREAM),true);
-        }else show(saved==null?7:saved.getInt("screen"));
+        }else show(saved==null?(profile.isEmpty()&&getSharedPreferences("entry",0).getBoolean("signedOut",false)?0:7):saved.getInt("screen"));
         if(screen!=0&&!profile.isEmpty())autoSync(false);
     }
     protected void onSaveInstanceState(Bundle state){
@@ -141,7 +141,6 @@ public class MainActivity extends Activity {
         setContentView(root);
         if(page==0){
             session++;syncing=again=false;cloud="";
-            if(auth!=null)auth.signOut();
             cover(root);
             return;
         }
@@ -404,8 +403,11 @@ public class MainActivity extends Activity {
         int size=dp(Math.max(114,Math.min(160,visitHeight()/5)));stack.addView(crest,size,size);
         stack.addView(text("مساعدي",38,WHITE),-1,dp(84));
         stack.addView(new View(this),new LinearLayout.LayoutParams(1,0,1));
-        googleButton=action("Google",WHITE,NIGHT,v->chooseGoogle());
+        googleButton=action("الدخول بحساب Google",WHITE,NIGHT,v->chooseGoogle());
         stack.addView(googleButton,-1,dp(60));
+        loginInfo=text("",14,WHITE);loginInfo.setSingleLine(false);loginInfo.setMaxLines(6);
+        loginInfo.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        stack.addView(loginInfo,-1,-2);
         stack.addView(new View(this),1,dp(14));
         enterButton=action("دخول محلي",GOLD,NIGHT,v->openProfile(""));
         enterButton.setBackground(jewel(0,26));enterButton.setTextColor(WHITE);stack.addView(enterButton,-1,dp(56));
@@ -528,6 +530,7 @@ public class MainActivity extends Activity {
             Arrays.fill(draft,"");choice=1;drafts.clear();inputs.clear();blocks=new String[]{"",""};
             upper=null;lower=null;
         }
+        getSharedPreferences("entry",0).edit().putBoolean("signedOut",false).apply();
         profile=email;
         show(7);
         if(!email.isEmpty())autoSync(true);
@@ -574,40 +577,84 @@ public class MainActivity extends Activity {
     void loginBusy(boolean busy){
         enterButton.setEnabled(!busy);
         googleButton.setEnabled(!busy);
-        googleButton.setText(busy?"…":"Google");
+        googleButton.setText(busy?"جارٍ تسجيل الدخول…":"الدخول بحساب Google");
+    }
+    TextView loginInfo;
+    int loginAttempt;
+    android.os.CancellationSignal accountRequest;
+    void loginError(String reason){
+        loginAttempt++;
+        loginBusy(false);
+        loginInfo.setText(reason);
     }
     void chooseGoogle(){
-        if(auth==null){message("إعداد Google غير متاح");return;}
+        if(auth==null)initGoogle();
+        if(auth==null||webId==null){loginError("إعدادات Firebase غير متاحة لهذه النسخة");return;}
+        int state=com.google.android.gms.common.GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this);
+        if(state!=0){
+            loginError("خدمات Google Play غير متاحة. رمز الخطأ "+state);
+            com.google.android.gms.common.GoogleApiAvailability.getInstance().showErrorDialogFragment(this,state,87);
+            return;
+        }
         loginBusy(true);
+        loginInfo.setText("اختر حساب Google للمتابعة");
+        final int attempt=++loginAttempt;
+        accountRequest=new android.os.CancellationSignal();
+        final android.os.CancellationSignal signal=accountRequest;
+        googleButton.postDelayed(()->{
+            if(attempt==loginAttempt&&screen==0&&!isDestroyed()&&!isFinishing()){
+                loginError("انتهت مهلة اختيار الحساب. أعد المحاولة");
+                signal.cancel();
+            }
+        },60000);
+        requestAccount(attempt,false);
+    }
+    boolean currentLogin(int id){
+        return id==loginAttempt&&screen==0&&!isDestroyed()&&!isFinishing();
+    }
+    void requestAccount(int id,boolean all){
         try{
-            androidx.credentials.GetCredentialRequest request=new androidx.credentials.GetCredentialRequest.Builder()
-                .addCredentialOption(new com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption.Builder(webId).build()).build();
-            androidx.credentials.CredentialManager.create(this).getCredentialAsync(this,request,
-                new android.os.CancellationSignal(),this::runOnUiThread,
+            androidx.credentials.GetCredentialRequest.Builder builder=new androidx.credentials.GetCredentialRequest.Builder();
+            if(all)builder.addCredentialOption(new com.google.android.libraries.identity.googleid.GetGoogleIdOption.Builder()
+                .setServerClientId(webId).setFilterByAuthorizedAccounts(false).setAutoSelectEnabled(false).build());
+            else builder.addCredentialOption(new com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption.Builder(webId).build());
+            androidx.credentials.CredentialManager.create(this).getCredentialAsync(this,builder.build(),
+                accountRequest,this::runOnUiThread,
                 new androidx.credentials.CredentialManagerCallback<androidx.credentials.GetCredentialResponse,androidx.credentials.exceptions.GetCredentialException>(){
                     public void onResult(androidx.credentials.GetCredentialResponse response){
-                        if(isDestroyed()||isFinishing())return;
+                        if(!currentLogin(id))return;
                         try{
                             String token=com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.createFrom(response.getCredential().getData()).getIdToken();
+                            final int ticket=++loginAttempt;
+                            loginInfo.setText("جارٍ التحقق من الحساب…");
                             auth.signInWithCredential(com.google.firebase.auth.GoogleAuthProvider.getCredential(token,null))
                                 .addOnCompleteListener(task->{
-                                    if(isDestroyed()||isFinishing())return;
-                                    loginBusy(false);
-                                    com.google.firebase.auth.FirebaseUser user=task.isSuccessful()?task.getResult().getUser():null;
-                                    if(user==null||user.getEmail()==null||!user.isEmailVerified()){
-                                        auth.signOut();message("تعذّر التحقق من حساب Google");return;
+                                    if(!currentLogin(ticket))return;
+                                    if(!task.isSuccessful()){
+                                        Exception err=task.getException();
+                                        String code=err instanceof com.google.firebase.auth.FirebaseAuthException?
+                                            ((com.google.firebase.auth.FirebaseAuthException)err).getErrorCode():
+                                            err==null?"":err.getClass().getSimpleName();
+                                        loginError("تعذّر دخول Firebase • "+code);return;
                                     }
-                                    openProfile(user.getEmail());
+                                    com.google.firebase.auth.FirebaseUser user=task.getResult().getUser();
+                                    if(user==null||user.getEmail()==null||!user.isEmailVerified()){
+                                        auth.signOut();loginError("تعذّر التحقق من حساب Google");return;
+                                    }
+                                    loginAttempt++;loginBusy(false);openProfile(user.getEmail());
                                 });
-                        }catch(Exception e){loginBusy(false);message("تعذّر قراءة بيانات تسجيل الدخول");}
+                        }catch(Exception e){loginError("تعذّرت قراءة حساب Google • "+e.getClass().getSimpleName());}
                     }
                     public void onError(androidx.credentials.exceptions.GetCredentialException e){
-                        loginBusy(false);
-                        if(!(e instanceof androidx.credentials.exceptions.GetCredentialCancellationException))
-                            message("تحقق من خدمات Google واتصال الإنترنت");
+                        if(!currentLogin(id))return;
+                        if(e instanceof androidx.credentials.exceptions.GetCredentialCancellationException){
+                            loginError("لم يكتمل اختيار الحساب. إذا تكرر ذلك تحقق من إعدادات Google وبصمة التطبيق");return;
+                        }
+                        if(!all&&e instanceof androidx.credentials.exceptions.NoCredentialException){requestAccount(id,true);return;}
+                        loginError("تعذّر فتح الحسابات. تحقق من حساب Google وإعدادات التطبيق • "+e.getClass().getSimpleName());
                     }
                 });
-        }catch(Exception e){loginBusy(false);message("تعذّر فتح تسجيل الدخول");}
+        }catch(Exception e){loginError("تعذّر فتح تسجيل الدخول • "+e.getClass().getSimpleName());}
     }
     void fileOptions(){
         new android.app.AlertDialog.Builder(this).setTitle("نسخة الزيارات")
@@ -678,9 +725,9 @@ public class MainActivity extends Activity {
             title.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);title.setPadding(0,0,dp(8),0);
             entry.addView(title,new LinearLayout.LayoutParams(0,-1,1));
             entry.setOnClickListener(v->{
-                if(selected==0&&profile.isEmpty()){popup.dismiss();show(0);return;}if(selected==0){if(!syncing)autoSync(true);return;}
+                if(selected==0&&profile.isEmpty()){popup.dismiss();show(0);googleButton.post(()->{if(screen==0)chooseGoogle();});return;}if(selected==0){if(!syncing)autoSync(true);return;}
                 popup.dismiss();
-                if(selected==1)show(3);else if(profile.isEmpty())finishAndRemoveTask();else syncAndExit();
+                if(selected==1)show(3);else if(profile.isEmpty())closeAccount(true);else syncAndExit();
             });
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(56));p.topMargin=dp(6);card.addView(entry,p);
         }
@@ -705,7 +752,11 @@ public class MainActivity extends Activity {
         exitProgress.setCancelable(false);exitProgress.setContentView(progress);
         exitProgress.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         exitProgress.show();
-        if(!syncing)autoSync(true);
+        final int exitSession=session;
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->{
+            if(leaving&&session==exitSession&&!isDestroyed()&&!isFinishing())closeAccount(false);
+        },8000);
+        if(!syncing)autoSync(false);
         if(!syncing)closeAccount(false);
     }
     void closeAccount(boolean synced){
@@ -714,7 +765,21 @@ public class MainActivity extends Activity {
         if(auth!=null)auth.signOut();
         profile="";cloud="";pendingAccount=null;
         if(exitProgress!=null)exitProgress.dismiss();
-        finishAndRemoveTask();
+        getSharedPreferences("entry",0).edit().putBoolean("signedOut",true).apply();
+        loginAttempt++;
+        if(accountRequest!=null)accountRequest.cancel();
+        try{
+            androidx.credentials.CredentialManager.create(this).clearCredentialStateAsync(
+                new androidx.credentials.ClearCredentialStateRequest(),new android.os.CancellationSignal(),this::runOnUiThread,
+                new androidx.credentials.CredentialManagerCallback<Void,androidx.credentials.exceptions.ClearCredentialException>(){
+                    public void onResult(Void ignored){}
+                    public void onError(androidx.credentials.exceptions.ClearCredentialException e){}
+                });
+        }catch(Exception ignored){}
+        show(0);
+        Arrays.fill(draft,"");choice=1;drafts.clear();inputs.clear();blocks=new String[]{"",""};
+        upper=null;lower=null;
+        loginInfo.setText(synced?"تم تسجيل الخروج":"تم تسجيل الخروج. بقيت الزيارات على الجهاز");
     }
     void autoSync(boolean consent){
         if(profile.isEmpty()||auth==null||auth.getCurrentUser()==null||
@@ -749,7 +814,7 @@ public class MainActivity extends Activity {
         boolean repeat=again;again=false;
         if(leaving){
             if(success&&(repeat||store().getBoolean("pending",false))){
-                autoSync(true);
+                autoSync(false);
                 if(!syncing)closeAccount(false);
             }else closeAccount(success);
             return;
@@ -958,7 +1023,7 @@ public class MainActivity extends Activity {
                 if(isFinishing()||isDestroyed())return;
                 refreshStatus();
                 if(store()!=p)return;
-                if(manual){message(google?"تمت المزامنة":"تم تحديث الملف. تحقق من رفعه في Drive");if(screen==0)show(7);}
+                if(manual){message(google?"تمت المزامنة":"تم تحديث الملف. تحقق من رفعه في Drive");}
             });
         }catch(Exception e){
             message("لم يكتمل النسخ. احتفظ بالتطبيق وأعد المحاولة");
