@@ -98,7 +98,7 @@ jobs:
           adb shell am start -W -n "$app/.MainActivity"
           sleep 4
           adb exec-out screencap -p > visits.png
-          adb shell input tap 197 675
+          adb shell input tap 214 718
           sleep 1
           adb exec-out screencap -p > actions.png
           adb shell input keyevent 4

@@ -2132,13 +2132,13 @@ public class MainActivity extends Activity {
         TextView total=text(count+(count>=3&&count<=10?" زيارات":" زيارة"),14,0xff4036aa);
         for(TextView t:new TextView[]{weekdayView,dateView,total}){
             t.setMaxLines(1);t.setAutoSizeTextTypeUniformWithConfiguration(8,t==total?14:17,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
-            hero.addView(t,new LinearLayout.LayoutParams(0,-1,t==total?1.25f:t==dateView?2.1f:1.2f));
+            if(t!=total)t.setGravity(Gravity.CENTER_VERTICAL|(t==weekdayView?Gravity.LEFT:Gravity.RIGHT)); if(t==dateView)t.setPadding(0,0,dp(5),0);hero.addView(t,new LinearLayout.LayoutParams(0,-1,t==total?1.35f:t==dateView?2.25f:1.1f));
         }
         FrameLayout pad=new FrameLayout(this);
         pad.setPadding(dp(5),0,dp(5),0);pad.addView(hero);
         weekdayView.setOnLongClickListener(v->{pickWeekday();return true;});
         dateView.setOnLongClickListener(v->{pickDate();return true;});
-        add(pad,50,14);refreshDay();
+        add(pad,50,6);refreshDay();
     }
     final Runnable dayTick=new Runnable(){
         public void run(){
@@ -2381,7 +2381,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,weight);
         if(index!=0)lp.setMarginStart(dp(2));
         if(!label){
-            GradientDrawable tile=panel(0xdef8fbff,10);tile.setStroke(dp(1),WHITE);
+            GradientDrawable tile=panel(0xf2f4f8ff,10);tile.setStroke(dp(1),WHITE);
             view.setBackground(tile);
         }
         row.addView(view,lp);
@@ -2389,7 +2389,7 @@ public class MainActivity extends Activity {
     TextView gridText(String value,int size,int color,boolean number){
         TextView t=text(value,size,color);
         t.setMaxLines(1);t.setIncludeFontPadding(false);
-        t.setPadding(dp(1),0,dp(1),0);
+        t.setPadding(dp(2),0,dp(2),0);
         if(number){t.setTextDirection(View.TEXT_DIRECTION_LTR);t.setTypeface(Typeface.DEFAULT);}
         t.setAutoSizeTextTypeUniformWithConfiguration(7,size,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
         return t;
@@ -2398,7 +2398,7 @@ public class MainActivity extends Activity {
         LinearLayout labels=line();
         String[] captions={"#","الاسم","المدينة","الجوال","رقم الزيارة","الإجراءات"};
         for(int i=0;i<6;i++)gridCell(labels,gridText(captions[i],12,0xff425883,false),i,true);
-        add(labels,34,13);
+        add(labels,34,8);
         if(saved.length()==0){add(text("لا توجد زيارات",15,SLATE),-1,32);return;}
         for(int j=saved.length()-1;j>=0;j--){
             JSONObject r=saved.getJSONObject(j);LinearLayout row=line();
@@ -2428,7 +2428,7 @@ public class MainActivity extends Activity {
                 gridCell(row,group,k,false);
             }
             gridCell(row,visitButtons(r),5,false);
-            row.setOnClickListener(v->markVisit(row));add(row,Math.min(70,Math.max(50,visitWidth()/8)),11);
+            row.setOnClickListener(v->markVisit(row));add(row,Math.min(70,Math.max(50,visitWidth()/8)),12);
         }
     }
     String stateOf(JSONObject r){
