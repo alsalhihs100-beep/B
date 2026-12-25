@@ -405,7 +405,7 @@ public class MainActivity extends Activity {
         int size=dp(Math.max(114,Math.min(160,visitHeight()/5)));stack.addView(crest,size,size);
         stack.addView(text("مساعد+",38,WHITE),-1,dp(84));
         stack.addView(new View(this),new LinearLayout.LayoutParams(1,0,1));
-        googleButton=action("الدخول بحساب Google",WHITE,NIGHT,v->chooseGoogle());
+        googleButton=action("GOOGLE",WHITE,NIGHT,v->chooseGoogle());
         stack.addView(googleButton,-1,dp(60));
         loginInfo=text("",14,WHITE);loginInfo.setSingleLine(false);loginInfo.setMaxLines(6);
         loginInfo.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -579,7 +579,7 @@ public class MainActivity extends Activity {
     void loginBusy(boolean busy){
         enterButton.setEnabled(!busy);
         googleButton.setEnabled(!busy);
-        googleButton.setText(busy?"جارٍ تسجيل الدخول…":"الدخول بحساب Google");
+        googleButton.setText(busy?"جارٍ تسجيل الدخول…":"GOOGLE");
     }
     TextView loginInfo;
     int loginAttempt;
@@ -723,7 +723,7 @@ public class MainActivity extends Activity {
         TextView mail=text(profile.isEmpty()?"حساب محلي":profile,16,INK);mail.setSingleLine(true);mail.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         mail.setTextDirection(View.TEXT_DIRECTION_LTR);card.addView(mail,-1,dp(28));
         syncLabel=text(profile.isEmpty()?"":cloud,12,SLATE);card.addView(syncLabel,-1,-2);if(profile.isEmpty())syncLabel.setVisibility(View.GONE);
-        String[] names={profile.isEmpty()?"الدخول بحساب Google":"مزامنة","مكتبتي","تسجيل خروج"};
+        String[] names={profile.isEmpty()?"GOOGLE":"مزامنة","مكتبتي","تسجيل خروج"};
         for(int i=0;i<3;i++){
             final int selected=i;
             int tone=i==2?0xffb62f53:GREEN;
