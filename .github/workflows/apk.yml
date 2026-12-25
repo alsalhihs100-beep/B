@@ -98,9 +98,14 @@ jobs:
           adb shell am start -W -n "$app/.MainActivity"
           sleep 4
           adb exec-out screencap -p > visits.png
+          adb shell input tap 105 675
+          sleep 1
+          adb exec-out screencap -p > actions.png
           adb shell dumpsys activity activities | grep -m1 'mResumedActivity' || true
           adb logcat -d -b crash | tail -40
       - uses: actions/upload-artifact@v4
         with:
           name: Android-preview
-          path: visits.png
+          path: |
+            visits.png
+            actions.png
