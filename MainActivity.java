@@ -3143,12 +3143,46 @@ public class MainActivity extends Activity {
         if(!cancel&&locked(executionDay(r),java.time.ZonedDateTime.now(RIYADH)))return;
         int tint=cancel?0xffb1224a:0xff007961;
         LinearLayout card=column();
-        android.app.Dialog dialog=visitSheet(card,cancel?"هل قمت بإلغاء / تعذّر / تحويل الزيارة؟":"هل تمت الزيارة؟",detail,tint);
+        android.app.Dialog dialog=new android.app.Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        card.setPadding(dp(14),dp(12),dp(14),dp(8));
+        GradientDrawable surface=panel(0xfaffffff,20);
+        surface.setStroke(dp(1),WHITE);card.setBackground(surface);
+        TextView question=text(cancel?"تأكيد إلغاء الزيارة؟":"تأكيد تنفيذ الزيارة؟",15,tint);
+        card.addView(question,-1,-2);
+        if(!detail.isEmpty()){
+            TextView who=text(detail,13,SLATE);
+            who.setPadding(0,dp(3),0,0);
+            card.addView(who,-1,-2);
+        }
         LinearLayout buttons=line();
-        buttons.addView(action("نعم",tint,WHITE,v->{dialog.dismiss();changeVisit(r,cancel?null:"منفّذة",0);}),new LinearLayout.LayoutParams(0,-2,1));
-        buttons.addView(new View(this),dp(10),1);
-        buttons.addView(action("لا",0xffeaeef8,INK,v->dialog.dismiss()),new LinearLayout.LayoutParams(0,-2,1));
+        buttons.setGravity(Gravity.CENTER);
+        buttons.setPadding(0,dp(5),0,0);
+        for(int i=0;i<2;i++){
+            boolean yes=i==0;
+            Button button=action(yes?"نعم":"لا",yes?tint:0xffedf0fa,yes?WHITE:INK,v->{
+                dialog.dismiss();
+                if(yes)changeVisit(r,cancel?null:"منفّذة",0);
+            });
+            button.setTextSize(14);button.setMinWidth(dp(68));button.setMinimumWidth(dp(68));
+            button.setPadding(dp(14),dp(7),dp(14),dp(7));
+            button.setBackground(new android.graphics.drawable.InsetDrawable(
+                panel(yes?tint:0xffedf0fa,13),0,dp(5),0,dp(5)));
+            buttons.addView(button,-2,-2);
+            if(yes)buttons.addView(new View(this),dp(8),1);
+        }
         card.addView(buttons,-1,-2);
+        int max=Math.min(dp(274),getResources().getDisplayMetrics().widthPixels-dp(32));
+        card.measure(View.MeasureSpec.makeMeasureSpec(max,View.MeasureSpec.AT_MOST),
+            View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
+        int width=Math.min(max,Math.max(dp(184),card.getMeasuredWidth()));
+        ScrollView wrap=new ScrollView(this);wrap.addView(card,-1,-2);
+        dialog.setContentView(wrap);
+        Window window=dialog.getWindow();
+        window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        window.setDimAmount(.28f);
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.show();window.setLayout(width,-2);
     }
     void visitButtons(LinearLayout box,JSONObject r,int[] widths){
         String[] titles={"تنفيذ","إعادة جدولة","إلغاء"};
