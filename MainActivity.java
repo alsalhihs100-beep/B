@@ -2448,15 +2448,17 @@ public class MainActivity extends Activity {
         int phoneWidth=Math.round(pane*.44f);
         int city=pane-code-phoneWidth-2*gap;
         int key=dp(49),schedule=dp(70);
-        int[] widths={dp(26),pinned-dp(26)-gap,city,phoneWidth,code,key,schedule,key};
+        int[] widths={dp(26),pinned-dp(26)-gap,city,phoneWidth,code,dp(115),key,schedule,key};
         LinearLayout table=line(),fixed=column(),moving=column();
         table.addView(fixed,pinned,-2);
         LinearLayout.LayoutParams space=new LinearLayout.LayoutParams(0,-2,1);space.setMarginStart(gap);
         table.addView(moving,space);add(table,-1,9);
         LinearLayout labels=line(),keys=line();
-        String[] captions={"#","الاسم","المدينة","الجوال","رقم الزيارة","تنفيذ","إعادة جدولة","إلغاء"};
-        for(int i=0;i<8;i++)gridCell(i<2?keys:labels,gridText(captions[i],14,0xff273b62,false),widths[i]);
-        gridLine(fixed,keys,true);gridLine(moving,visitPane(labels),true);
+        String[] captions={"#","الاسم","المدينة","الجوال","رقم الزيارة","نوع الزيارة","تنفيذ","إعادة جدولة","إلغاء"};
+        for(int i=0;i<widths.length;i++)gridCell(i<2?keys:labels,gridText(captions[i],14,0xff273b62,false),widths[i]);
+        HorizontalScrollView header=visitPane(labels);
+        header.setOnTouchListener((v,e)->true);
+        gridLine(fixed,keys,true);gridLine(moving,header,true);
         if(saved.length()==0){add(text("لا توجد زيارات",15,SLATE),-1,32);return;}
         for(int j=saved.length()-1;j>=0;j--){
             JSONObject r=saved.getJSONObject(j);LinearLayout row=line(),identity=line();row.setTag(identity);
@@ -2485,12 +2487,24 @@ public class MainActivity extends Activity {
                 }
                 gridCell(k<2?identity:row,group,widths[k]);
             }
+            gridCell(row,gridText(visibleValue(r.optString("program")),14,0xff182950,false),widths[5]);
             visitButtons(row,r,widths);
             tintVisit(row,false);identity.setOnClickListener(v->markVisit(row));
             gridLine(fixed,identity,false);HorizontalScrollView details=visitPane(row);
+            details.setOnScrollChangeListener((v,x,y,oldX,oldY)->{
+                if(header.getTag()==details)header.scrollTo(x,0);
+            });
+            details.setOnTouchListener((v,e)->{
+                if(e.getActionMasked()==MotionEvent.ACTION_DOWN || e.getActionMasked()==MotionEvent.ACTION_MOVE){
+                    header.setTag(details);
+                    header.scrollTo(details.getScrollX(),0);
+                }
+                return false;
+            });
             gridLine(moving,details,false);
             View name=identity.getChildAt(1);
             name.setOnClickListener(v->{
+                header.setTag(details);header.scrollTo(details.getScrollX(),0);
                 int end=Math.max(0,row.getWidth()-details.getWidth());
                 details.smoothScrollTo(details.getScrollX()>end/2?0:end,0);
             });
@@ -2501,6 +2515,7 @@ public class MainActivity extends Activity {
                     float dx=x-e.getRawX();
                     switch(e.getActionMasked()){
                         case MotionEvent.ACTION_DOWN:
+                            header.setTag(details);header.scrollTo(details.getScrollX(),0);
                             x=e.getRawX(); y=e.getRawY(); start=details.getScrollX(); drag=false; break;
                         case MotionEvent.ACTION_MOVE:
                             if(!drag && Math.abs(dx)>slop && Math.abs(dx)>Math.abs(y-e.getRawY())){
@@ -2602,7 +2617,7 @@ public class MainActivity extends Activity {
             };
             button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x21000000),symbol,panel(WHITE,16)));
             if(i==0&&executionDay(r)>0)guard(button,executionDay(r));
-            gridCell(box,button,widths[i+5]);
+            gridCell(box,button,widths[i+6]);
         }
     }
     LinearLayout line(){
