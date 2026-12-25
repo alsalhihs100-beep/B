@@ -123,6 +123,10 @@ public class MainActivity extends Activity {
         state.putInt("count",drafts.size());for(int i=0;i<drafts.size();i++)state.putStringArray("s"+i,drafts.get(i));
         state.putInt("origin",libraryOrigin);state.putInt("choice",choice);state.putInt("screen",screen);
     }
+    int visitWidth(){return getResources().getConfiguration().screenWidthDp;}
+    int visitInset(){return Math.max(10,Math.min(21,Math.round(visitWidth()*.034f)));}
+    int visitHeight(){return getResources().getConfiguration().screenHeightDp;}
+    boolean roomyVisits;
     void show(int page){
         remember();
         View focus=getCurrentFocus();
@@ -147,18 +151,27 @@ public class MainActivity extends Activity {
                 new int[]{0xffe7edff,0xfff5f7fc,0xfff5f7fc}));
             root.addView(backdrop);
             FrameLayout.LayoutParams area=new FrameLayout.LayoutParams(-1,-1);
-            area.bottomMargin=dp(96);root.addView(scroll,area);
+            area.bottomMargin=dp(92);root.addView(scroll,area);
         }else{root.addView(new Aurora(false));root.addView(scroll);}
         body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(0,0,0,dp(32));scroll.addView(body);
         body.setFocusableInTouchMode(true);
-        body.setPadding(dp(page==7?14:19),dp(14),dp(page==7?14:19),dp(16));
+        int inset=page==7?visitInset():19;
+        body.setPadding(dp(inset),dp(page==7?10:14),dp(inset),dp(page==7?6:16));
         if(page==2){
             FrameLayout handle=new FrameLayout(this);View grip=new View(this);
             grip.setBackground(panel(0xffa6aecb,3));handle.addView(grip,new FrameLayout.LayoutParams(dp(42),dp(5),Gravity.CENTER));
             handle.setContentDescription("تصغير نموذج الزيارة");handle.setOnClickListener(v->minimizeForm());add(handle,26,0);
         }
         banner(page);
+        if(page==7){
+            View toolbar=body.getChildAt(0);
+            body.removeViewAt(0);
+            FrameLayout.LayoutParams bar=new FrameLayout.LayoutParams(-1,dp(66),Gravity.TOP);
+            bar.setMargins(dp(inset),dp(8),dp(inset),0);root.addView(toolbar,bar);
+            ((FrameLayout.LayoutParams)scroll.getLayoutParams()).topMargin=dp(76);
+            body.setPadding(dp(inset),0,dp(inset),dp(6));
+        }
         LinearLayout sheet=body;
         if(page==2){
             
@@ -2105,7 +2118,7 @@ public class MainActivity extends Activity {
         bar.addView(weekdayView,-2,-1);bar.addView(dateView,-2,-1);
         weekdayView.setOnLongClickListener(v->{pickWeekday();return true;});
         dateView.setOnLongClickListener(v->{pickDate();return true;});
-        add(bar,52,6);refreshDay();
+        add(bar,roomyVisits?56:48,0);refreshDay();
     }
     final Runnable dayTick=new Runnable(){
         public void run(){
@@ -2258,12 +2271,12 @@ public class MainActivity extends Activity {
             page.removeViewAt(0);
             primary.addView(child);
         }
-        page.setPadding(dp(19),dp(14),dp(19),dp(24));
+        page.setPadding(dp(visitInset()),0,dp(visitInset()),dp(12));
         page.addView(primary,-1,-2);
         FrameLayout space=new FrameLayout(this);
         space.setMinimumHeight(dp(24));
         primary.addView(space,new LinearLayout.LayoutParams(-1,-2,1));
-        int reserved=dp(14+24+56+6);
+        int reserved=dp(24+56+6);
         scroll.addOnLayoutChangeListener((view,l,t,r,b,ol,ot,or,ob)->{
             int min=Math.max(0,b-t-reserved);
             if(primary.getMinimumHeight()!=min)primary.setMinimumHeight(min);
@@ -2279,6 +2292,7 @@ public class MainActivity extends Activity {
         try{
             JSONArray primary=new JSONArray();
             TreeMap<java.time.LocalDate,JSONArray> groups=groupVisits(rows(),primary);
+            roomyVisits=visitHeight()>=760&&primary.length()<=3;
             dayHeading();
             drawGrid(primary);
             groupPage=Math.min(groupPage,Math.max(0,(groups.size()-1)/MAX_DAYS));
@@ -2324,13 +2338,13 @@ public class MainActivity extends Activity {
     }
     LinearLayout identity(JSONObject r,boolean big){
         LinearLayout person=column();
-        TextView name=text(r.optString("person"),big?25:18,INK);name.setGravity(Gravity.RIGHT);
+        TextView name=text(r.optString("person"),big?(roomyVisits?28:24):(roomyVisits?20:17),INK);name.setGravity(Gravity.RIGHT);
         person.addView(name,-1,-2);
         for(String key:new String[]{"city","program"}){
             String label=visibleValue(r.optString(key));if(label.isEmpty())continue;
             LinearLayout line=line();line.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
-            line.addView(visitIcon(key.equals("city")?6:15),dp(23),dp(big?28:24));
-            TextView t=text(label,big?16:13,big?INK:SLATE);t.setTypeface(Typeface.DEFAULT);t.setGravity(Gravity.RIGHT);
+            line.addView(visitIcon(key.equals("city")?6:15),dp(23),dp(big?(roomyVisits?31:25):24));
+            TextView t=text(label,big?(roomyVisits?17:15):14,big?INK:SLATE);t.setTypeface(Typeface.DEFAULT);t.setGravity(Gravity.RIGHT);
             t.setPadding(0,0,dp(3),0);line.addView(t,-2,-2);person.addView(line,-1,-2);
         }
         return person;
@@ -2376,7 +2390,7 @@ public class MainActivity extends Activity {
             if(big&&!mobile&&!phone.isEmpty())divider(row);
             LinearLayout group=column();group.setGravity(Gravity.CENTER);
             String value=mobile?phone:"#"+num;
-            VisitNumber cell=new VisitNumber(value,big?21:mobile?15:13);
+            VisitNumber cell=new VisitNumber(value,big?(roomyVisits?23:20):mobile?16:14);
             if(!big)cell.setTextColor(mobile?GREEN:SLATE);
             group.addView(cell,-1,dp(big?32:mobile?36:22));
             if(big){
@@ -2410,7 +2424,9 @@ public class MainActivity extends Activity {
         }
     }
     LinearLayout focusVisit(JSONObject r){
-        LinearLayout full=column();full.setPadding(dp(13),dp(15),dp(13),dp(10));
+        LinearLayout full=column();
+        int side=Math.max(10,Math.min(18,visitWidth()/28));
+        full.setPadding(dp(side),dp(roomyVisits?19:12),dp(side),dp(roomyVisits?14:8));
         FrameLayout hero=new FrameLayout(this);
         View waves=new View(this){
             protected void onDraw(Canvas c){
@@ -2426,13 +2442,21 @@ public class MainActivity extends Activity {
                 }
             }
         };
-        FrameLayout.LayoutParams decoration=new FrameLayout.LayoutParams(dp(135),dp(106),Gravity.LEFT|Gravity.TOP);
-        decoration.leftMargin=-dp(13);decoration.topMargin=-dp(15);
-        hero.setClipChildren(false);full.setClipChildren(false);hero.addView(waves,decoration);
-        LinearLayout person=identity(r,true);person.setPadding(dp(108),0,dp(4),dp(14));
+        int available=visitWidth()-2*(visitInset()+side);
+        Paint title=new Paint(Paint.ANTI_ALIAS_FLAG);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextSize((roomyVisits?28:24)*getResources().getDisplayMetrics().scaledDensity);
+        int reserve=Math.min(Math.round(available*.38f),Math.max(0,available-
+            Math.max(155,(int)Math.ceil(title.measureText(r.optString("person"))/getResources().getDisplayMetrics().density)+10)));
+        if(reserve>=48){
+            FrameLayout.LayoutParams decoration=new FrameLayout.LayoutParams(dp(reserve+side),dp(roomyVisits?115:88),Gravity.LEFT|Gravity.TOP);
+            decoration.leftMargin=-dp(side);decoration.topMargin=-dp(roomyVisits?19:12);
+            hero.setClipChildren(false);full.setClipChildren(false);hero.addView(waves,decoration);
+        }
+        LinearLayout person=identity(r,true);person.setPadding(dp(reserve>=48?reserve:0),0,dp(4),dp(roomyVisits?16:9));
         hero.addView(person,-1,-2);full.addView(hero,-1,-2);
         View rule=new View(this);rule.setBackgroundColor(0xffd3cef4);full.addView(rule,-1,dp(1));
-        LinearLayout data=line();data.setPadding(0,dp(8),0,dp(5));
+        LinearLayout data=line();data.setPadding(0,dp(roomyVisits?13:6),0,dp(roomyVisits?10:4));
         numbers(data,r,true);if(data.getChildCount()>0)full.addView(data,-1,-2);else rule.setVisibility(View.GONE);
         full.addView(visitButtons(r),-1,-2);return full;
     }
@@ -2441,7 +2465,9 @@ public class MainActivity extends Activity {
         for(int j=saved.length()-1;j>=0;j--){
             JSONObject r=saved.getJSONObject(j);
             LinearLayout item=column();item.setClipToOutline(true);
-            LinearLayout row=line();row.setPadding(dp(12),dp(12),dp(15),dp(12));row.setMinimumHeight(dp(76));
+            LinearLayout row=line();int pad=roomyVisits?14:8;
+            row.setPadding(dp(12),dp(pad),dp(15),dp(pad));
+            row.setMinimumHeight(dp(roomyVisits?Math.min(108,visitHeight()/9):72));
             if(visibleValue(r.optString("phone")).isEmpty()&&visibleValue(r.optString("num")).isEmpty()){
                 String name=r.optString("person").trim();
                 if(!name.isEmpty()){
@@ -2456,7 +2482,7 @@ public class MainActivity extends Activity {
             item.setOnClickListener(v->highlight(item));
             boolean first=j==saved.length()-1&&!hasScheduledSection;
             if(first)highlighted=item;
-            expandVisit(item,first);add(item,-1,12);
+            expandVisit(item,first);add(item,-1,roomyVisits?14:8);
         }
     }
     String stateOf(JSONObject r){
@@ -2531,7 +2557,7 @@ public class MainActivity extends Activity {
             };
             symbol.setBounds(0,0,dp(19),dp(19));button.setCompoundDrawables(null,null,symbol,null);
             if(i==0&&executionDay(r)>0)guard(button,executionDay(r));
-            button.setTextSize(13);button.setElevation(0);button.setMinimumWidth(0);button.setMinWidth(0);
+            button.setTextSize(visitWidth()>=390?14:13);button.setMinHeight(dp(roomyVisits?52:48));button.setElevation(0);button.setMinimumWidth(0);button.setMinWidth(0);
             button.setPadding(dp(5),dp(4),dp(5),dp(4));
             if(i>0)box.addView(new View(this),dp(6),1);
             box.addView(button,new LinearLayout.LayoutParams(0,-2,i==1?1.65f:1f));
