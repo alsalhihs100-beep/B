@@ -59,3 +59,41 @@ jobs:
             build/json.jar
           if-no-files-found: error
 
+      - name: Check visits on an Android emulator with fictional records
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;android-33;default;x86_64"
+          "$sdk/sdkmanager" "emulator" "platform-tools" "$image"
+          echo no | "$sdk/avdmanager" create avd -n visits -k "$image" --force
+          sudo chmod 666 /dev/kvm
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          "$ANDROID_HOME/emulator/emulator" -avd visits -no-window -no-boot-anim -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048 > /tmp/emu.log 2>&1 &
+          gradle --no-daemon assembleDebug
+          timeout 120 adb wait-for-device || { tail /tmp/emu.log; exit 1; }
+          for i in {1..60}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          adb shell wm size 1080x2400
+          adb shell wm density 460
+          adb shell input keyevent 82
+          adb install "$(find build/outputs/apk/debug -name '*.apk' | head -1)"
+          app=sa.mosaedi.visits
+          cat > /tmp/visits.xml <<'XML'
+          <?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+          <map><string name="rows">[{"person":"محمد سعد","time":10001,"program":"الضمان الاجتماعي"},{"person":"علي ناصر السالم","phone":"0500000002","num":"735625","program":"الضمان الاجتماعي","city":"جازان","time":10002},{"person":"أحمد سالم","city":"أبها","program":"حساب المواطن","phone":"+966500000001","num":"735624","time":10003}]</string></map>
+          XML
+          adb shell run-as "$app" mkdir -p shared_prefs
+          adb shell "run-as $app sh -c 'cat > shared_prefs/visits.xml'" < /tmp/visits.xml
+          adb shell am start -W -n "$app/.MainActivity"
+          sleep 4
+          adb exec-out screencap -p > visits.png
+          adb shell dumpsys activity activities | grep -m1 'mResumedActivity' || true
+          adb logcat -d -b crash | tail -40
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-preview
+          path: visits.png
