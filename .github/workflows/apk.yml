@@ -98,14 +98,22 @@ jobs:
           adb shell am start -W -n "$app/.MainActivity"
           sleep 4
           adb exec-out screencap -p > visits.png
-          adb shell input swipe 190 870 880 870 350
-          sleep 1
-          adb exec-out screencap -p > right.png
-          adb shell input swipe 880 870 190 870 350
-          sleep 1
-          adb shell input swipe 880 870 190 870 350
+          adb shell input tap 355 915
           sleep 1
           adb exec-out screencap -p > actions.png
+          adb shell input keyevent 4
+          sleep 1
+          adb shell input tap 145 2240
+          sleep 1
+          adb exec-out screencap -p > form.png
+          for density in 540 390; do
+            adb shell am force-stop "$app"
+            adb shell wm density "$density"
+            sleep 2
+            adb shell am start -W -n "$app/.MainActivity"
+            sleep 2
+            adb exec-out screencap -p > size-$density.png
+          done
           adb shell dumpsys activity activities | grep -m1 'mResumedActivity' || true
           adb logcat -d -b crash | tail -40
       - uses: actions/upload-artifact@v4
@@ -114,4 +122,5 @@ jobs:
           path: |
             visits.png
             actions.png
-            right.png
+            form.png
+            size-*.png
