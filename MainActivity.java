@@ -147,7 +147,7 @@ public class MainActivity extends Activity {
                 new int[]{0xffe7edff,0xfff5f7fc,0xfff5f7fc}));
             root.addView(backdrop);
             FrameLayout.LayoutParams area=new FrameLayout.LayoutParams(-1,-1);
-            area.bottomMargin=dp(78);root.addView(scroll,area);
+            area.bottomMargin=dp(96);root.addView(scroll,area);
         }else{root.addView(new Aurora(false));root.addView(scroll);}
         body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(0,0,0,dp(32));scroll.addView(body);
@@ -408,7 +408,6 @@ public class MainActivity extends Activity {
             user.setOnClickListener(this::accountPanel);
             if(page==7){
                 LinearLayout tools=line();tools.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);
-                tools.addView(glyph(2,"إضافة زيارة",GREEN,v->{if(!reading)show(2);}),dp(48),dp(48));
                 tools.addView(user,dp(48),dp(48));
                 top.addView(tools,new LinearLayout.LayoutParams(0,-1,1));
             }else top.addView(user,dp(48),dp(48));
@@ -1991,11 +1990,26 @@ public class MainActivity extends Activity {
         return icon;
     }
     void dock(FrameLayout root){
-        Button plus=action("＋  إضافة زيارة",0xff453ec3,WHITE,v->{if(!reading)show(2);});
-        GradientDrawable violet=new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0xff5242da,0xff684de2,0xff4934bd});
-        violet.setCornerRadius(dp(18));plus.setBackground(violet);
-        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(-1,dp(54),Gravity.BOTTOM);
-        pos.setMargins(dp(19),0,dp(19),dp(14));root.addView(plus,pos);
+        View plus=new View(this){
+            final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
+            protected void onDraw(Canvas canvas){
+                super.onDraw(canvas);
+                float x=getWidth()/2f,y=getHeight()/2f,arm=dp(16);
+                ink.setColor(WHITE);ink.setStrokeWidth(dp(4));ink.setStrokeCap(Paint.Cap.ROUND);
+                canvas.drawLine(x-arm,y,x+arm,y,ink);
+                canvas.drawLine(x,y-arm,x,y+arm,ink);
+            }
+        };
+        plus.setContentDescription("إضافة زيارة");plus.setFocusable(true);
+        plus.setOnClickListener(v->{if(!reading)show(2);});
+        GradientDrawable violet=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            new int[]{0xff7963f3,0xff5142d9,0xff4033b8});
+        violet.setCornerRadius(dp(24));
+        plus.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x44ffffff),violet,null));
+        plus.setElevation(dp(5));
+        FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(72),dp(72),Gravity.BOTTOM|Gravity.LEFT);
+        pos.setMargins(dp(18),0,0,dp(16));root.addView(plus,pos);
     }
     TextView weekdayView,dateView;
     final String[] weekNames={"الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت","الأحد"};
