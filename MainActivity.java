@@ -2336,9 +2336,6 @@ public class MainActivity extends Activity {
     static boolean locked(long stamp,java.time.ZonedDateTime now){
         return stamp>0&&now.isBefore(scheduledDay(stamp).minusDays(1).atTime(23,59).atZone(RIYADH));
     }
-    static boolean allowed(java.time.LocalDate target,java.time.LocalDate today){
-        return target.isAfter(today)&&!target.isAfter(today.plusDays(7));
-    }
     static long noon(java.time.LocalDate target){
         return target.atTime(12,0).atZone(RIYADH).toInstant().toEpochMilli();
     }
@@ -2366,25 +2363,6 @@ public class MainActivity extends Activity {
     }
     static final int MAX_DAYS=3;
     int groupPage;
-    static boolean fitsSchedule(JSONArray all,int moving,long target)throws JSONException{
-        Set<java.time.LocalDate> days=new HashSet<>();
-        for(int j=0;j<all.length();j++){
-            JSONObject row=all.getJSONObject(j);
-            if(row.has("deletedId")||completed(row)>0)continue;
-            long when=row.optLong("scheduled");
-            if(when>0)days.add(scheduledDay(when));
-        }
-
-        if(days.contains(scheduledDay(target)))return true;
-        days.clear();
-        for(int j=0;j<all.length();j++){
-            JSONObject row=all.getJSONObject(j);
-            if(j==moving||row.has("deletedId")||completed(row)>0)continue;
-            long when=row.optLong("scheduled");
-            if(when>0)days.add(scheduledDay(when));
-        }
-        return days.size()<MAX_DAYS;
-    }
     final ArrayList<View> guarded=new ArrayList<>();
     void refreshLocks(){
         java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
@@ -2414,24 +2392,48 @@ public class MainActivity extends Activity {
         w.setLayout(Math.min(dp(334),getResources().getDisplayMetrics().widthPixels-dp(32)),-2);
         return dialog;
     }
-    void schedulePicker(long stamp,java.util.function.LongConsumer save){schedulePicker(stamp,"",save);}
-    void schedulePicker(long stamp,String detail,java.util.function.LongConsumer save){
-        java.time.LocalDate today=java.time.LocalDate.now(RIYADH);
-        LinearLayout card=column();
-        android.app.Dialog dialog=visitSheet(card,"إعادة جدولة",detail,GREEN);
-        LinearLayout pair=null;
-        for(int i=1;i<=7;i++){
-            if(i%2==1){pair=line();card.addView(pair,-1,-2);}
-            java.time.LocalDate day=today.plusDays(i);
-            boolean current=stamp>0&&day.equals(scheduledDay(stamp));
-            Button option=action(weekNames[day.getDayOfWeek().getValue()-1]+"  "+day.getDayOfMonth()+"/"+day.getMonthValue(),current?GREEN:WHITE,current?WHITE:INK,v->{
-                if(!allowed(day,java.time.LocalDate.now(RIYADH))){message("اختر أحد الأيام السبعة القادمة");dialog.dismiss();return;}
-                dialog.dismiss();save.accept(noon(day));
-            });
-            option.setTextSize(13);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);
-            p.setMargins(dp(2),dp(4),dp(2),0);pair.addView(option,p);
-        }
-        pair.addView(action("رجوع",Color.TRANSPARENT,SLATE,v->dialog.dismiss()),new LinearLayout.LayoutParams(0,-2,1));
+    void schedulePicker(java.util.function.LongConsumer save){
+        java.time.LocalDate[] selected={java.time.LocalDate.now(RIYADH)};
+        java.time.format.DateTimeFormatter fmt=java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US);
+        android.app.Dialog dialog=new android.app.Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout bar=line();
+        bar.setPadding(dp(6),dp(6),dp(6),dp(6));
+        bar.setBackground(panel(0xfff8faff,22));
+        TextView date=text("",16,INK);
+        date.setTextDirection(View.TEXT_DIRECTION_RTL);
+        date.setMaxLines(1);
+        date.setAutoSizeTextTypeUniformWithConfiguration(9,16,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
+        Runnable refresh=()->{
+            java.time.LocalDate day=selected[0];
+            String label=weekNames[day.getDayOfWeek().getValue()-1]+"  \u2066"+day.format(fmt)+"\u2069";
+            date.setText(label+"  ▾");date.setContentDescription("تغيير التاريخ "+label);
+        };
+        refresh.run();
+        date.setOnClickListener(v->{
+            java.time.LocalDate d=selected[0];
+            android.app.DatePickerDialog picker=new android.app.DatePickerDialog(this,(view,y,m,n)->{
+                selected[0]=java.time.LocalDate.of(y,m+1,n);refresh.run();
+            },d.getYear(),d.getMonthValue()-1,d.getDayOfMonth());
+            picker.getDatePicker().setMinDate(0L);
+            picker.setButton(android.content.DialogInterface.BUTTON_POSITIVE,"اختيار",picker);
+            picker.setButton(android.content.DialogInterface.BUTTON_NEGATIVE,"رجوع",picker);
+            picker.show();
+        });
+        bar.addView(date,new LinearLayout.LayoutParams(0,dp(48),1));
+        Button ok=action("✓",0xff5141cc,WHITE,v->{
+            long stamp=noon(selected[0]);
+            if(stamp<=0){message("اختر تاريخًا من عام 1970 أو بعده");return;}
+            dialog.dismiss();save.accept(stamp);
+        });
+        ok.setContentDescription("حفظ الموعد");ok.setTooltipText("حفظ الموعد");
+        bar.addView(ok,dp(48),dp(48));
+        dialog.setContentView(bar);
+        Window window=dialog.getWindow();
+        window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        window.setDimAmount(.28f);
+        dialog.setCanceledOnTouchOutside(true);dialog.show();
+        window.setLayout(Math.min(dp(268),getResources().getDisplayMetrics().widthPixels-dp(24)),-2);
     }
     void scheduledBanner(java.time.LocalDate day){
         LinearLayout bar=line();
@@ -2442,7 +2444,7 @@ public class MainActivity extends Activity {
         bar.addView(name,new LinearLayout.LayoutParams(0,-1,1));bar.addView(date,-2,dp(48));
         View.OnLongClickListener edit=v->{
             if(reading||locked(noon(day),java.time.ZonedDateTime.now(RIYADH)))return true;
-            schedulePicker(noon(day),target->new android.app.AlertDialog.Builder(this)
+            schedulePicker(target->new android.app.AlertDialog.Builder(this)
                 .setTitle("نقل جميع زيارات هذا اليوم؟").setMessage(displayDay(scheduledDay(target)))
                 .setPositiveButton("نقل",(dlg,i)->moveGroup(day,target)).setNegativeButton("رجوع",null).show());
             return true;
@@ -2455,8 +2457,7 @@ public class MainActivity extends Activity {
         add(bar,56,0);
     }
     void moveGroup(java.time.LocalDate day,long target){
-        if(screen!=7||reading||locked(noon(day),java.time.ZonedDateTime.now(RIYADH))||
-            !allowed(scheduledDay(target),java.time.LocalDate.now(RIYADH)))return;
+        if(screen!=7||reading||locked(noon(day),java.time.ZonedDateTime.now(RIYADH))||target<=0)return;
         synchronized(DATA){
             try{
                 JSONArray all=rows();
@@ -3123,10 +3124,6 @@ public class MainActivity extends Activity {
                     if(!visitKey(item).equals(visitKey(source)))continue;
                     if(item.optLong("modified")!=source.optLong("modified")){message("تم تحديث الزيارة، أعد المحاولة");show(7);return;}
                     if(state!=null&&date==0&&locked(executionDay(item),java.time.ZonedDateTime.now(RIYADH)))return;
-                    if(date>0&&!allowed(scheduledDay(date),java.time.LocalDate.now(RIYADH)))return;
-                    if(date>0&&!fitsSchedule(all,j,date)){
-                        message("الحد ٣ أيام إضافية. اختر أحد الأيام المجدولة");return;
-                    }
                     if(state==null)all.put(j,new JSONObject().put("deletedId",visitKey(item)));
                     else item.put("executionDay",0).put("state",state).put("scheduled",date).put("modified",Math.max(System.currentTimeMillis(),item.optLong("modified")+1));
                     if(persist(all))show(7);else message("تعذّر حفظ التغيير");
@@ -3137,8 +3134,8 @@ public class MainActivity extends Activity {
     }
     void visitAction(JSONObject r,int index){
         if(reading)return;
+        if(index==1){schedulePicker(target->changeVisit(r,"مجدولة",target));return;}
         String detail=(r.optString("person")+"  "+r.optString("city")+"  "+r.optString("num")).trim();
-        if(index==1){schedulePicker(r.optLong("scheduled"),detail,target->changeVisit(r,"مجدولة",target));return;}
         boolean cancel=index==2;
         if(!cancel&&locked(executionDay(r),java.time.ZonedDateTime.now(RIYADH)))return;
         int tint=cancel?0xffb1224a:0xff007961;
