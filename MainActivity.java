@@ -2588,7 +2588,7 @@ public class MainActivity extends Activity {
         final android.os.Handler timer=new android.os.Handler(android.os.Looper.getMainLooper());
         String target,phone;
         long deadline;
-        int attempts,entered;
+        int attempts,entered,retriedAt,unchanged;
         boolean usingKeys;
         long lastPress;
         int sessionWindow=-1;
@@ -2606,7 +2606,7 @@ public class MainActivity extends Activity {
                 if(phone==null)return;
                 if(android.os.SystemClock.elapsedRealtime()>=deadline){expiry.run();return;}
                 try{inspectDialer();}catch(IllegalStateException ignored){}
-                if(phone!=null)timer.postDelayed(this,usingKeys?340:400);
+                if(phone!=null)timer.postDelayed(this,usingKeys?205:260);
             }
         };
         void clearRequest(){
@@ -2619,7 +2619,7 @@ public class MainActivity extends Activity {
                 !number.matches("05[0-9]{8}"))return;
             target=pkg;phone=number;
             deadline=android.os.SystemClock.elapsedRealtime()+15000;
-            attempts=0;entered=0;usingKeys=false;nextWrite=0;lastPress=0;sessionWindow=-1;
+            attempts=0;entered=0;retriedAt=-1;unchanged=0;usingKeys=false;nextWrite=0;lastPress=0;sessionWindow=-1;
             problem="لم تظهر شاشة زيو للخدمة. تحقق من تفعيلها";
             timer.postDelayed(expiry,15000);
             timer.postDelayed(scan,400);
@@ -2632,7 +2632,7 @@ public class MainActivity extends Activity {
         }
         @Override public void onAccessibilityEvent(android.view.accessibility.AccessibilityEvent event){
             if(phone==null||!target.equals(String.valueOf(event.getPackageName())))return;
-            if(event.getEventType()==android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED){
+            if(!usingKeys&&event.getEventType()==android.view.accessibility.AccessibilityEvent.TYPE_VIEW_FOCUSED){
                 timer.removeCallbacks(scan);timer.postDelayed(scan,80);
             }
         }
@@ -2733,6 +2733,9 @@ public class MainActivity extends Activity {
             if(shown==null||shown.length()!=entered||!expected.startsWith(shown)||entered>=expected.length())return -1;
             return expected.charAt(entered)-'0';
         }
+        static boolean retryMissing(int sent,int seen,int retriedAt,int samples,long elapsed){
+            return sent==seen+1&&retriedAt!=seen&&samples>=3&&elapsed>=1050;
+        }
         void stopFill(String reason){
             clearRequest();
             Toast.makeText(this,reason,Toast.LENGTH_LONG).show();
@@ -2748,8 +2751,13 @@ public class MainActivity extends Activity {
                 stopFill("توقفت التعبئة لأن الخانة تحتوي أرقامًا أخرى");return;
             }
             if(shown.length()!=entered){
-                problem="توقف زيو بعد "+entered+" خانات. أعد اختيار نفس الرقم للمتابعة";return;
+                problem="تأكد ظهور "+shown.length()+" من 9 خانات. أعد اختيار نفس الرقم للمتابعة";
+                if(!retryMissing(entered,shown.length(),retriedAt,++unchanged,
+                        android.os.SystemClock.elapsedRealtime()-lastPress))return;
+                retriedAt=shown.length();
+                entered=shown.length();
             }
+            unchanged=0;
             int digit=nextDigit(expected,shown,entered);
             if(digit<0)return;
             AccessibilityNodeInfo key=pads[digit];
@@ -2775,16 +2783,18 @@ public class MainActivity extends Activity {
                     stopFill("زيو لم يسمح باستخدام أزرار الأرقام");return;
                 }
                 entered++;
-                problem="أُرسلت "+entered+" من 9 خانات. تحقق من الرقم في زيو";
+                problem="تأكد ظهور "+shown.length()+" من 9 خانات. راجع الرقم في زيو";
                 return;
             }
             problem="أزرار زيو غير متاحة للتعبئة";
         }
         void inspectDialer(){
+            if(usingKeys&&android.os.SystemClock.elapsedRealtime()-lastPress<180)return;
+            if(usingKeys&&android.os.Build.VERSION.SDK_INT>=33)clearCache();
             AccessibilityNodeInfo root=getRootInActiveWindow();
             if(root==null||!target.equals(String.valueOf(root.getPackageName())))return;
             if(usingKeys&&root.getWindowId()!=sessionWindow){stopFill("تغيرت شاشة زيو. أعد المحاولة");return;}
-            if(usingKeys&&android.os.SystemClock.elapsedRealtime()-lastPress<300)return;
+            if(usingKeys&&!root.refresh())return;
             if(attempts==0&&!usingKeys)problem="افتح لوحة أرقام زيو والمس خانة الهاتف الفارغة";
             ArrayDeque<AccessibilityNodeInfo> queue=new ArrayDeque<>();
             ArrayList<AccessibilityNodeInfo> fields=new ArrayList<>();
@@ -2798,6 +2808,7 @@ public class MainActivity extends Activity {
             while(!queue.isEmpty()){
                 if(--limit<0)return;
                 AccessibilityNodeInfo n=queue.removeFirst();
+                if(usingKeys&&android.os.Build.VERSION.SDK_INT<33&&!n.refresh())return;
                 if(visible(n)){
                     if(n.isPassword())return;
                     if(!usingKeys&&writable(n))fields.add(n);
