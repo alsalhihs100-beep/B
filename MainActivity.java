@@ -392,13 +392,12 @@ public class MainActivity extends Activity {
         top.addView(heading,new LinearLayout.LayoutParams(0,-1,1));
         dot=null;
         if(page==7){
-            View quick=glyph(2,"إضافة زيارة",GREEN,v->{if(!reading)show(2);});
-            top.addView(quick,dp(48),dp(48));
+            heading.setSingleLine(true);
+            heading.setAutoSizeTextTypeUniformWithConfiguration(16,26,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             cameraButton=glyph(0,"تصوير، اضغط مطولًا للاستيراد",WHITE,v->{laptop=false;capture();});
-            cameraButton.setBackground(panel(0xff142450,15));cameraButton.setClipToOutline(true);
+            cameraButton.setBackground(panel(0xff142450,19));cameraButton.setClipToOutline(true);
             cameraButton.setOnLongClickListener(v->{pickSource(false);return true;});
-            top.addView(cameraButton,dp(48),dp(48));
-            top.addView(new View(this),dp(10),1);
+            top.addView(cameraButton,dp(58),dp(58));
         }
         if(page==2||page==7){
             FrameLayout user=new FrameLayout(this);
@@ -407,7 +406,13 @@ public class MainActivity extends Activity {
             dot=new View(this);user.addView(dot,new FrameLayout.LayoutParams(dp(14),dp(14),Gravity.BOTTOM|Gravity.RIGHT));
             user.setContentDescription("الحساب");
             user.setOnClickListener(this::accountPanel);
-            top.addView(user,dp(48),dp(48));refreshStatus();
+            if(page==7){
+                LinearLayout tools=line();tools.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);
+                tools.addView(glyph(2,"إضافة زيارة",GREEN,v->{if(!reading)show(2);}),dp(48),dp(48));
+                tools.addView(user,dp(48),dp(48));
+                top.addView(tools,new LinearLayout.LayoutParams(0,-1,1));
+            }else top.addView(user,dp(48),dp(48));
+            refreshStatus();
         }
         if(page==2||page==7){add(top,60,0);return;}
         View back=page==7?glyph(4,"مكتبتي",INK,v->{if(!reading)show(3);}):glyph(3,"رجوع",INK,v->onBackPressed());
@@ -1920,7 +1925,7 @@ public class MainActivity extends Activity {
         View icon=new View(this){
             protected void onDraw(Canvas c){
                 c.translate(getWidth()/2f,getHeight()/2f);
-                float scale=dp(kind==0?22:kind>=5?23:28)/32f;c.scale(scale,scale);
+                float scale=dp(kind==0?33:kind>=5?23:28)/32f;c.scale(scale,scale);
                 Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(color);
                 p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(2.2f);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeJoin(Paint.Join.ROUND);
                 Path path=new Path();
@@ -2286,7 +2291,7 @@ public class MainActivity extends Activity {
         icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return icon;
     }
     void expandVisit(LinearLayout item,boolean open){
-        if(open&&item.getChildCount()==1)item.addView(focusVisit((JSONObject)item.getTag()),-1,-2);
+        if(open&&item.getChildCount()==1){item.addView(focusVisit((JSONObject)item.getTag()),-1,-2);refreshLocks();}
         item.setSelected(open);
         item.getChildAt(0).setVisibility(open?View.GONE:View.VISIBLE);
         if(item.getChildCount()>1)item.getChildAt(1).setVisibility(open?View.VISIBLE:View.GONE);
@@ -2436,14 +2441,17 @@ public class MainActivity extends Activity {
         String[] titles={"تنفيذ","إعادة جدولة","إلغاء"};
         for(int i=0;i<3;i++){
             final int idx=i;
-            Button button=action(titles[i],WHITE,INK,v->visitAction(r,idx));
-            GradientDrawable border=panel(0x66ffffff,12);border.setStroke(dp(1),0xff957cea);button.setBackground(border);
+            final int accent=new int[]{0xff046746,0xff5030af,0xffb01b3b}[i];
+            int fill=new int[]{0xffd8f7e9,0xffe6dfff,0xffffe2e8}[i];
+            Button button=action(titles[i],fill,accent,v->visitAction(r,idx));
+            GradientDrawable border=panel(fill,13);border.setStroke(dp(1),(accent&0xffffff)|0x33000000);
+            button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x17000000),border,null));
             android.graphics.drawable.Drawable symbol=new android.graphics.drawable.Drawable(){
                 public void setAlpha(int alpha){}
                 public void setColorFilter(ColorFilter f){}
                 public int getOpacity(){return PixelFormat.TRANSLUCENT;}
                 public void draw(Canvas c){
-                    Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(0xff6844df);p.setStrokeWidth(2);
+                    Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setColor(accent);p.setStrokeWidth(2);
                     p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);
                     c.save();c.scale(getBounds().width()/24f,getBounds().height()/24f);
                     if(idx==1){
