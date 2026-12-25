@@ -73,6 +73,8 @@ jobs:
           printf 'avd.ini.encoding=UTF-8\npath=%s/visits.avd\ntarget=android-33\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/visits.ini"
           test -f "$ANDROID_AVD_HOME/visits.avd/config.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds
+          sed -i '/^hw.lcd./d' "$ANDROID_AVD_HOME/visits.avd/config.ini"
+          printf 'hw.lcd.width=1080\nhw.lcd.height=2400\nhw.lcd.density=460\n' >> "$ANDROID_AVD_HOME/visits.avd/config.ini"
           sudo chmod 666 /dev/kvm
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           "$ANDROID_HOME/emulator/emulator" -avd visits -no-window -no-boot-anim -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048 > /tmp/emu.log 2>&1 &
@@ -82,13 +84,14 @@ jobs:
             sleep 2
           done
           adb shell wm size 1080x2400
+          adb shell wm size
           adb shell wm density 460
           adb shell input keyevent 82
           adb install "$(find build/outputs/apk/debug -name '*.apk' | head -1)"
           app=sa.mosaedi.visits
           cat > /tmp/visits.xml <<'XML'
           <?xml version="1.0" encoding="utf-8" standalone="yes" ?>
-          <map><string name="rows">[{"person":"محمد سعد","time":10001,"program":"الضمان الاجتماعي"},{"person":"علي ناصر السالم","phone":"0500000002","num":"735625","program":"الضمان الاجتماعي","city":"جازان","time":10002},{"person":"أحمد سالم","city":"أبها","program":"حساب المواطن","phone":"+966500000001","num":"735624","time":10003}]</string></map>
+          <map><string name="rows">[{"person":"محمد سعد","time":1798178400001,"program":"الضمان الاجتماعي"},{"person":"علي ناصر السالم","phone":"0500000002","num":"735625","program":"الضمان الاجتماعي","city":"جازان","time":1798178400002},{"person":"أحمد سالم","city":"أبها","program":"حساب المواطن","phone":"+966500000001","num":"735624","time":1798178400003}]</string></map>
           XML
           adb shell run-as "$app" mkdir -p shared_prefs
           adb shell "run-as $app sh -c 'cat > shared_prefs/visits.xml'" < /tmp/visits.xml
