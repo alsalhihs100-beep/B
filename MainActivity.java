@@ -128,7 +128,10 @@ public class MainActivity extends Activity {
     int visitInset(){return Math.max(8,Math.min(20,Math.round(visitWidth()*.014f)));}
     int visitHeight(){return getResources().getConfiguration().screenHeightDp;}
     boolean roomyVisits;
+    String displayedVisits;
     void show(int page){
+        boolean refreshingVisits=screen==7&&page==7;
+        displayedVisits=null;
         remember();
         View focus=getCurrentFocus();
         if(focus!=null)((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(focus.getWindowToken(),0);
@@ -206,6 +209,7 @@ public class MainActivity extends Activity {
             sheet.animate().translationY(0).setDuration(260).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
             return;
         }
+        if(refreshingVisits)return;
         body.setAlpha(0);body.setTranslationY(dp(9));
         body.animate().alpha(1).translationY(0).setDuration(200).start();
     }
@@ -855,7 +859,10 @@ public class MainActivity extends Activity {
         }
         if(success){
             status("تمت المزامنة ✓");
-            if(screen==7&&!reading&&drafts.isEmpty())show(7);else if(screen>=3&&screen<=6)show(screen);
+            if(screen==7&&!reading&&drafts.isEmpty()){
+                if(!store().getString("rows","[]").equals(displayedVisits))show(7);
+                else {refreshDay();refreshLocks();}
+            }else if(screen>=3&&screen<=6)show(screen);
             if(repeat)autoSync(false);
         }else{
             status(denied?"السماح لـ Drive مطلوب":"محفوظ محليًا • تعذّرت المزامنة");
@@ -2228,7 +2235,12 @@ public class MainActivity extends Activity {
         synchronized(DATA){
             try{
                 long day=value==null?businessDay(java.time.ZonedDateTime.now(RIYADH)):value.toEpochDay();
-                if(persist(rows(),day))refreshDay();else message("تعذّر حفظ التاريخ");
+                JSONArray current=rows();
+                boolean same=current.toString().equals(displayedVisits);
+                if(persist(current,day)){
+                    if(same)displayedVisits=current.toString();
+                    refreshDay();
+                }else message("تعذّر حفظ التاريخ");
             }catch(JSONException e){message("تعذّر حفظ التاريخ");}
         }
     }
@@ -2455,7 +2467,9 @@ public class MainActivity extends Activity {
         renderDraft();
         try{
             JSONArray primary=new JSONArray();
-            TreeMap<java.time.LocalDate,JSONArray> groups=groupVisits(rows(),primary);
+            JSONArray visibleRows=rows();
+            displayedVisits=visibleRows.toString();
+            TreeMap<java.time.LocalDate,JSONArray> groups=groupVisits(visibleRows,primary);
             roomyVisits=visitHeight()>=760&&primary.length()<=3;
             dayHeading(primary.length());
             VisitScroll visitLines=new VisitScroll();
