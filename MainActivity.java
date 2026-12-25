@@ -2578,7 +2578,7 @@ public class MainActivity extends Activity {
             }
         }
     }
-    void holdToMark(View cell,LinearLayout row,HorizontalScrollView pane){
+    void visitTouch(View cell,LinearLayout row,HorizontalScrollView pane,boolean isName){
         cell.setOnTouchListener(new View.OnTouchListener(){
             float x,y;
             int start;
@@ -2596,7 +2596,9 @@ public class MainActivity extends Activity {
                     case MotionEvent.ACTION_DOWN:
                         x=event.getRawX();y=event.getRawY();drag=moved=false;
                         if(pane!=null)start=pane.getScrollX();
-                        v.removeCallbacks(select);v.postDelayed(select,1000L);break;
+                        v.removeCallbacks(select);
+                        if(isName)v.postDelayed(select,500L);
+                        break;
                     case MotionEvent.ACTION_MOVE:
                         if(!moved&&dx*dx+dy*dy>slop*slop){
                             moved=true;v.removeCallbacks(select);
@@ -3103,8 +3105,8 @@ public class MainActivity extends Activity {
             gridCell(row,gridText(visibleValue(r.optString("program")),14,0xff182950,false),widths[5]);
             visitButtons(row,r,widths);
             tintVisit(row,false);
-            holdToMark(identity,row,details);
-            holdToMark(row,row,null);
+            visitTouch(identity.getChildAt(1),row,details,true);
+            visitTouch(identity.getChildAt(0),row,details,false);
             gridLine(fixed,identity,false);
             gridLine(moving,row,false);
 
