@@ -2671,10 +2671,48 @@ public class MainActivity extends Activity {
             String[] letters={"+","","ABC","DEF","GHI","JKL","MNO","PQRS","TUV","WXYZ"};
             return k.length()==1||k.substring(1).equals(letters[digit])?digit:-1;
         }
-        String compactNumber(String value){
-            String clean=value.replaceAll("[\\s()\\-\\u200e\\u200f\\u061c\\u00a0]","");
+        static int firstRow(int a,int b,int c){
+            return a+b+c-Math.min(a,Math.min(b,c))-Math.max(a,Math.max(b,c));
+        }
+        static String numberPart(String text){
+            String clean=text.replaceAll("[\\p{Z}\\s()\\-\\u200e\\u200f\\u061c\\u202a-\\u202e\\u2066-\\u2069]","");
+            int prefix=clean.indexOf("+966");
+            if(prefix>=0)clean=clean.substring(prefix);
+            clean=clean.replaceFirst("(?i)(addtocontacts|إضافةإلىجهاتالاتصال).*$","");
             if(!clean.matches("[+]?[0-9٠-٩۰-۹]+"))return "";
             return (clean.startsWith("+")?"+":"")+digits(clean);
+        }
+        static String readDisplay(List<String> values,List<Integer> ys,List<Integer> xs,int first,int gap){
+            int y=-1;
+            String combined="";
+            for(int i=0;i<values.size();i++){
+                if(ys.get(i)>=first-gap/2)continue;
+                String v=values.get(i);
+                if(!v.startsWith("+966"))continue;
+                if(y!=-1&&Math.abs(y-ys.get(i))>gap/3)return null;
+                y=ys.get(i);
+                String suffix=v.substring(4);
+                if(!suffix.isEmpty()){
+                    if(!combined.isEmpty()&&!combined.equals(suffix))return null;
+                    combined=suffix;
+                }
+            }
+            if(y==-1)return null;
+            TreeMap<Integer,String> parts=new TreeMap<>();
+            for(int i=0;i<values.size();i++){
+                String v=values.get(i);
+                if(Math.abs(ys.get(i)-y)>gap/3||v.startsWith("+")||v.isEmpty())continue;
+                String prior=parts.put(xs.get(i),v);
+                if(prior!=null&&!prior.equals(v))return null;
+            }
+            StringBuilder split=new StringBuilder();
+            for(String v:parts.values())split.append(v);
+            if(!combined.isEmpty()&&split.length()>0&&!combined.equals(split.toString()))return null;
+            return combined.isEmpty()?split.toString():combined;
+        }
+        static int nextDigit(String expected,String shown,int entered){
+            if(shown==null||shown.length()!=entered||!expected.startsWith(shown)||entered>=expected.length())return -1;
+            return expected.charAt(entered)-'0';
         }
         void stopFill(String reason){
             clearRequest();
@@ -2689,7 +2727,8 @@ public class MainActivity extends Activity {
             if(shown.length()!=entered){
                 problem="لم يؤكد زيو آخر رقم. راجع الرقم قبل الاتصال";return;
             }
-            int digit=expected.charAt(entered)-'0';
+            int digit=nextDigit(expected,shown,entered);
+            if(digit<0)return;
             AccessibilityNodeInfo key=pads[digit];
             if(key==null||!key.refresh()||!visible(key)||keyIndex(nodeText(key))!=digit)return;
             Rect labelBox=boundsOf(key);
@@ -2727,7 +2766,9 @@ public class MainActivity extends Activity {
             int limit=650,keys=0;
             boolean star=false,hash=false;
             AccessibilityNodeInfo[] pads=new AccessibilityNodeInfo[12];
-            ArrayList<AccessibilityNodeInfo> numbers=new ArrayList<>();
+            ArrayList<AccessibilityNodeInfo> candidates=new ArrayList<>();
+            List<String> values=new ArrayList<>();
+            List<Integer> ys=new ArrayList<>(),xs=new ArrayList<>();
             while(!queue.isEmpty()){
                 if(--limit<0)return;
                 AccessibilityNodeInfo n=queue.removeFirst();
@@ -2740,9 +2781,15 @@ public class MainActivity extends Activity {
                         if(k<10)keys|=1<<k;
                         if(k==10)star=true;
                         if(k==11)hash=true;
-                        if(pads[k]==null||n.isClickable())pads[k]=n;
+                        candidates.add(n);
+                        if(pads[k]==null||boundsOf(n).centerY()>boundsOf(pads[k]).centerY())pads[k]=n;
                     }
-                    if(!compactNumber(key).isEmpty())numbers.add(n);
+                    String value=numberPart(key);
+                    if(value.isEmpty()&&n.getContentDescription()!=null)value=numberPart(n.getContentDescription().toString());
+                    if(!value.isEmpty()){
+                        Rect box=boundsOf(n);
+                        values.add(value);xs.add(box.centerX());ys.add(box.centerY());
+                    }
                 }
                 if(n.getChildCount()+queue.size()>limit)return;
                 for(int i=0;i<n.getChildCount();i++){
@@ -2753,28 +2800,25 @@ public class MainActivity extends Activity {
             boolean keypad=keys==1023&&(star||hash);
             String shown=null;
             if(keypad&&star&&hash){
-                Rect first=boundsOf(pads[1]);
-                int top=first.top;
-                for(int k=0;k<12;k++)top=Math.min(top,boundsOf(pads[k]).top);
-                for(AccessibilityNodeInfo n:numbers){
-                    Rect b=boundsOf(n);
-                    String val=compactNumber(nodeText(n));
-                    if(b.centerY()>=top||!val.startsWith("+966"))continue;
-                    if(shown!=null&&!shown.equals(val.substring(4)))return;
-                    shown=val.substring(4);
-                    if(shown.isEmpty()){
-                        for(AccessibilityNodeInfo other:numbers){
-                            if(other.equals(n))continue;
-                            Rect box=boundsOf(other);
-                            String part=compactNumber(nodeText(other));
-                            if(box.centerY()<top&&Math.abs(box.centerY()-b.centerY())<=Math.max(1,b.height()/2)
-                                &&part.matches("[0-9]+")){
-                                if(!shown.isEmpty())return;
-                                shown=part;
-                            }
-                        }
-                    }
+                int first=firstRow(boundsOf(pads[1]).centerY(),boundsOf(pads[2]).centerY(),boundsOf(pads[3]).centerY());
+                int last=firstRow(boundsOf(pads[10]).centerY(),boundsOf(pads[0]).centerY(),boundsOf(pads[11]).centerY());
+                int gap=(last-first)/3;
+                if(gap<=0)return;
+                Arrays.fill(pads,null);
+                for(AccessibilityNodeInfo node:candidates){
+                    int k=keyIndex(nodeText(node));
+                    if(k<0)continue;
+                    int row=k==0||k>=10?3:(k-1)/3;
+                    if(Math.abs(boundsOf(node).centerY()-first-row*gap)>gap/3)continue;
+                    if(pads[k]==null||node.isClickable())pads[k]=node;
                 }
+                for(AccessibilityNodeInfo pad:pads)if(pad==null)return;
+                shown=readDisplay(values,ys,xs,first,gap);
+            }
+            if(usingKeys){
+                if(shown!=null)typeNext(pads,shown);
+                else problem="تعذّر قراءة الرقم بعد الضغط. راجع خانة زيو";
+                return;
             }
             AccessibilityNodeInfo field=null;
             for(AccessibilityNodeInfo n:fields){
@@ -2786,7 +2830,7 @@ public class MainActivity extends Activity {
                 field=n;
             }
             if(shown!=null&&shown.equals(phone.substring(1))){clearRequest();return;}
-            if(usingKeys||field==null||(shown!=null&&attempts>0)){
+            if(field==null||(shown!=null&&attempts>0)){
                 if(shown!=null&&android.os.SystemClock.elapsedRealtime()>=nextWrite)typeNext(pads,shown);
                 else if(shown==null&&!usingKeys)problem="تعذّر قراءة لوحة زيو أو مفتاح +966";
                 return;
