@@ -726,14 +726,40 @@ public class MainActivity extends Activity {
             entry.setFocusable(true);
             entry.setBackground(new android.graphics.drawable.RippleDrawable(
                 android.content.res.ColorStateList.valueOf(0x255147d8),panel(0x00ffffff,18),null));
-            View icon=gem(new int[]{10,4,12}[i],names[i],i==0?1:i==1?0:3);
-            if(i==0&&profile.isEmpty()){
-                TextView google=text("G",19,WHITE);
-                google.setGravity(Gravity.CENTER);
-                google.setBackground(jewel(1,13));
-                google.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-                icon=google;
-            }
+            View icon=new View(this){
+                final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
+                @Override protected void onDraw(Canvas c){
+                    c.scale(getWidth()/36f,getHeight()/36f);
+                    pen.setColor(new int[]{0xffd9f6ef,0xffebe8ff,0xffffe5eb}[selected]);
+                    pen.setStyle(Paint.Style.FILL);
+                    c.drawCircle(18,18,18,pen);
+                    pen.setColor(new int[]{0xff007863,0xff5141cc,0xffbf244b}[selected]);
+                    pen.setStrokeWidth(2.1f);pen.setStyle(Paint.Style.STROKE);
+                    pen.setStrokeCap(Paint.Cap.ROUND);pen.setStrokeJoin(Paint.Join.ROUND);
+                    Path path=new Path();
+                    if(selected==0&&profile.isEmpty()){
+                        c.drawCircle(15,14,4,pen);
+                        path.moveTo(8,26);path.cubicTo(8,18,22,18,22,26);
+                        path.moveTo(23,16);path.lineTo(29,16);path.moveTo(26,13);path.lineTo(26,19);
+                    }else if(selected==0){
+                        c.drawArc(new RectF(9,9,27,27),195,132,false,pen);
+                        c.drawArc(new RectF(9,9,27,27),15,132,false,pen);
+                        path.moveTo(26,9);path.lineTo(26,14);path.lineTo(21,14);
+                        path.moveTo(10,27);path.lineTo(10,22);path.lineTo(15,22);
+                    }else if(selected==1){
+                        c.drawRoundRect(new RectF(9,9,14,27),1,1,pen);
+                        path.moveTo(18,10);path.lineTo(18,26);
+                        path.moveTo(22,11);path.lineTo(27,26);
+                        path.moveTo(10,21);path.lineTo(13,21);
+                    }else{
+                        path.moveTo(18,9);path.lineTo(10,9);path.lineTo(10,27);path.lineTo(18,27);
+                        path.moveTo(16,18);path.lineTo(28,18);
+                        path.moveTo(23,13);path.lineTo(28,18);path.lineTo(23,23);
+                    }
+                    c.drawPath(path,pen);
+                }
+            };
+            icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             entry.addView(icon,new FrameLayout.LayoutParams(dp(34),dp(34),Gravity.CENTER));
             entry.setOnClickListener(v->{
                 popup.dismiss();
@@ -2497,6 +2523,42 @@ public class MainActivity extends Activity {
             }
         }
     }
+    void holdToMark(View cell,LinearLayout row,HorizontalScrollView pane){
+        cell.setOnTouchListener(new View.OnTouchListener(){
+            float x,y;
+            int start;
+            boolean drag,moved;
+            final int slop=ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
+            final Runnable select=()->{
+                if(!moved&&screen==7&&cell.isShown()&&cell.hasWindowFocus()){
+                    markVisit(row);
+                    cell.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                }
+            };
+            public boolean onTouch(View v,MotionEvent event){
+                float dx=x-event.getRawX(),dy=y-event.getRawY();
+                switch(event.getActionMasked()){
+                    case MotionEvent.ACTION_DOWN:
+                        x=event.getRawX();y=event.getRawY();drag=moved=false;
+                        if(pane!=null)start=pane.getScrollX();
+                        v.removeCallbacks(select);v.postDelayed(select,1000L);break;
+                    case MotionEvent.ACTION_MOVE:
+                        if(!moved&&dx*dx+dy*dy>slop*slop){
+                            moved=true;v.removeCallbacks(select);
+                            drag=pane!=null&&Math.abs(dx)>Math.abs(dy);
+                            if(drag)v.getParent().requestDisallowInterceptTouchEvent(true);
+                        }
+                        if(drag)pane.scrollTo(start+Math.round(dx),0);
+                        break;
+                    case MotionEvent.ACTION_POINTER_DOWN:
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        moved=true;drag=false;v.removeCallbacks(select);break;
+                }
+                return true;
+            }
+        });
+    }
     void markVisit(LinearLayout row){
         if(highlighted!=null)tintVisit(highlighted,false);
         highlighted=highlighted==row?null:row;
@@ -2645,48 +2707,19 @@ public class MainActivity extends Activity {
                     group.setOnLongClickListener(v->{copyVisitPhone(phone);if(android.os.Build.VERSION.SDK_INT<33)message("تم النسخ");return true;});
                 }
                 if(k==1||k==2||k==4){
-                    String value=values[k];
                     group.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                    group.setOnLongClickListener(v->{message(value+"   "+r.optString("program"));return true;});
+
                 }
                 gridCell(k<2?identity:row,group,widths[k]);
             }
             gridCell(row,gridText(visibleValue(r.optString("program")),14,0xff182950,false),widths[5]);
             visitButtons(row,r,widths);
-            tintVisit(row,false);identity.setOnClickListener(v->markVisit(row));
+            tintVisit(row,false);
+            holdToMark(identity,row,details);
+            holdToMark(row,row,null);
             gridLine(fixed,identity,false);
             gridLine(moving,row,false);
-            View name=identity.getChildAt(1);
-            name.setOnClickListener(v->markVisit(row));
-            name.setOnTouchListener(new View.OnTouchListener(){
-                float x,y; int start; boolean drag;
-                final int slop=ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
-                public boolean onTouch(View v,MotionEvent e){
-                    float dx=x-e.getRawX();
-                    switch(e.getActionMasked()){
-                        case MotionEvent.ACTION_DOWN:
-                            
-                            x=e.getRawX(); y=e.getRawY(); start=details.getScrollX(); drag=false; break;
-                        case MotionEvent.ACTION_MOVE:
-                            if(!drag && Math.abs(dx)>slop && Math.abs(dx)>Math.abs(y-e.getRawY())){
-                                drag=true; v.cancelLongPress(); v.setPressed(false);
-                                v.getParent().requestDisallowInterceptTouchEvent(true);
-                            }
-                            if(drag)details.scrollTo(start+Math.round(dx),0);
-                            break;
-                        case MotionEvent.ACTION_UP:
-                        case MotionEvent.ACTION_CANCEL:
-                            if(drag){
-                                MotionEvent cancel=MotionEvent.obtain(e);
-                                cancel.setAction(MotionEvent.ACTION_CANCEL);
-                                v.onTouchEvent(cancel);cancel.recycle();
-                                return true;
-                            }
-                    }
-                    return drag;
-                }
-            });
-            row.setOnClickListener(v->markVisit(row));
+
         }
     }
     String stateOf(JSONObject r){
