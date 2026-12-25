@@ -96,7 +96,7 @@ jobs:
           adb shell run-as "$app" mkdir -p shared_prefs
           adb shell "run-as $app sh -c 'cat > shared_prefs/visits.xml'" < /tmp/visits.xml
           adb shell am start -W -n "$app/.MainActivity"
-          sleep 4
+          sleep 6
           adb exec-out screencap -p > visits.png
           adb shell input swipe 65 730 685 730 290
           sleep 1

@@ -1012,7 +1012,32 @@ public class MainActivity extends Activity {
         rollover();
         return new JSONArray(store().getString("rows","[]"));
     }
+    static String localNumber(String raw,boolean mobile){
+        String value=raw.trim().replaceAll("[‎‏؜]","");
+        if(value.isEmpty())return "";
+        String n=digits(value);
+        if(!mobile)return value.matches("[٠-٩۰-۹0-9]+")&&n.startsWith("7")?n:null;
+        if(!value.matches("[+]?[٠-٩۰-۹0-9 .()-]+"))return null;
+        if(n.matches("(?:(?:00966|966)0?|0)?5[0-9]{8}"))
+            return "0"+n.substring(n.length()-9);
+        return null;
+    }
+    static String displayPhone(String raw){
+        String local=localNumber(raw,true);
+        return local==null?raw:local;
+    }
+    boolean validFields(EditText[] items){
+        for(int i=2;i<=3;i++){
+            String value=localNumber(items[i].getText().toString(),i==3);
+            if(value==null){
+                items[i].setError(i==3?"أدخل رقم جوال من 10 أرقام يبدأ بـ 05":"رقم الزيارة يجب أن يبدأ بـ 7");
+                items[i].requestFocus();return false;
+            }
+        }
+        return true;
+    }
     void save(){
+        if(!validFields(fields))return;
         if(fields[0].getText().toString().trim().isEmpty()){
             fields[0].setError("الاسم مطلوب"); fields[0].requestFocus(); return;
         }
@@ -1022,6 +1047,7 @@ public class MainActivity extends Activity {
             JSONObject row=new JSONObject();
             String[] names={"person","city","num","phone"};
             for(int i=0;i<4;i++)row.put(names[i],fields[i].getText().toString().trim());
+            row.put("num",localNumber(row.optString("num"),false));row.put("phone",localNumber(row.optString("phone"),true));
             row.put("program",plans[choice]); row.put("time",System.currentTimeMillis());
             all.put(row);
             if(persist(all)){
@@ -1064,7 +1090,7 @@ public class MainActivity extends Activity {
                 if(!belongs(r,period,now))continue;
                 String s=r.optString("person")+(stateOf(r).isEmpty()?"":"  ·  "+stateOf(r));
                 for(String k:new String[]{"city","phone","num","program"})
-                    if(!r.optString(k).isEmpty())s+="\n"+(k.equals("num")?"رقم الزيارة  ":k.equals("city")?"المدينة  ":k.equals("phone")?"الجوال  ":"البرنامج  ")+r.optString(k);
+                    if(!r.optString(k).isEmpty())s+="\n"+(k.equals("num")?"رقم الزيارة  ":k.equals("city")?"المدينة  ":k.equals("phone")?"الجوال  ":"البرنامج  ")+(k.equals("phone")?displayPhone(r.optString(k)):r.optString(k));
                 s+="\n"+java.text.DateFormat.getDateTimeInstance().format(new Date(time));
                 if(!sorted.containsKey(time))sorted.put(time,new ArrayList<String>());
                 sorted.get(time).add(s);count++;
@@ -1641,7 +1667,7 @@ public class MainActivity extends Activity {
         if(numbers.size()>1)return null;
         String[] result=suggest(normalized);
         if(result==null)return null;
-        if(!numbers.isEmpty())result[3]=(normalized.contains("+966")?"+":"")+numbers.iterator().next();
+        if(!numbers.isEmpty())result[3]=displayPhone(numbers.iterator().next());
         for(int i=0;i<2;i++){
             if(result[i].matches(".*(?:المدينة|رقم الجوال|رقم الهوية|تخزين|تعذر|الأهمية|معلومات الزيارة).*"))result[i]="";
         }
@@ -2432,7 +2458,7 @@ public class MainActivity extends Activity {
         if(saved.length()==0){add(text("لا توجد زيارات",15,SLATE),-1,32);return;}
         for(int j=saved.length()-1;j>=0;j--){
             JSONObject r=saved.getJSONObject(j);LinearLayout row=line(),identity=line();row.setTag(identity);
-            String phone=visibleValue(r.optString("phone"));
+            String phone=displayPhone(visibleValue(r.optString("phone")));
             String[] values={String.valueOf(saved.length()-j),visibleValue(r.optString("person")),visibleValue(r.optString("city")),phone,visibleValue(r.optString("num"))};
             for(int k=0;k<5;k++){
                 TextView group=gridText(values[k],new int[]{14,16,15,16,15}[k],k==3?0xff4036aa:k==0||k==4?0xff425883:0xff182950,k==3||k==4);
@@ -2574,7 +2600,7 @@ public class MainActivity extends Activity {
                 EditText f=new EditText(this);cells[i]=f;f.setTextSize(15);f.setTextColor(INK);
                 f.setContentDescription(titles[i]);f.setGravity(Gravity.CENTER_VERTICAL|Gravity.RIGHT);
                 if(i>=2){f.setInputType(InputType.TYPE_CLASS_NUMBER);f.setTextDirection(View.TEXT_DIRECTION_LTR);}
-                f.setText(values[i]);f.setBackground(panel(WHITE,12));f.setMinHeight(dp(52));f.setPadding(dp(7),dp(6),dp(7),dp(6));group.addView(f);
+                f.setText(i==3?displayPhone(values[i]):values[i]);f.setBackground(panel(WHITE,12));f.setMinHeight(dp(52));f.setPadding(dp(7),dp(6),dp(7),dp(6));group.addView(f);
             }else{
                 TextView value=text(values[i].isEmpty()?"—":values[i],16,INK);value.setGravity(Gravity.RIGHT);
                 value.setTextIsSelectable(true);group.addView(value);
@@ -2623,10 +2649,11 @@ public class MainActivity extends Activity {
                 String[] d=drafts.get(j);
                 if(d[0].isEmpty()&&d[1].isEmpty()&&d[2].isEmpty()&&d[3].isEmpty())continue;
                 if(d[0].isEmpty()){inputs.get(j)[0].setError("الاسم مطلوب");inputs.get(j)[0].requestFocus();return;}
+                if(!validFields(inputs.get(j)))return;
                 String id=digits(d[2]);
                 if(!id.isEmpty()&&!id.matches("7[0-9]{5,6}")){inputs.get(j)[2].setError("رقم الزيارة ٦ أو ٧ خانات يبدأ بـ٧");inputs.get(j)[2].requestFocus();return;}
                 if(!id.isEmpty()&&!known.add(id)){skipped++;continue;}
-                all.put(new JSONObject().put("person",d[0]).put("city",d[1]).put("phone",d[3]).put("num",id).put("program",d.length>4&&plans[2].equals(d[4])?plans[2]:plans[1]).put("time",System.currentTimeMillis()));
+                all.put(new JSONObject().put("person",d[0]).put("city",d[1]).put("phone",displayPhone(d[3])).put("num",id).put("program",d.length>4&&plans[2].equals(d[4])?plans[2]:plans[1]).put("time",System.currentTimeMillis()));
                 added++;
             }
             if(added==0){note.setText(skipped>0?"أرقام الزيارات محفوظة مسبقًا":"أدخل بيانات الزيارة");return;}
