@@ -130,6 +130,7 @@ public class MainActivity extends Activity {
     boolean roomyVisits;
     String displayedVisits;
     void show(int page){
+        editingToday=null;
         boolean refreshingVisits=screen==7&&page==7;
         displayedVisits=null;
         remember();
@@ -877,7 +878,7 @@ public class MainActivity extends Activity {
             if(screen==7&&!reading&&drafts.isEmpty()){
                 if(!store().getString("rows","[]").equals(displayedVisits))show(7);
                 else {refreshDay();refreshLocks();}
-            }else if(screen>=3&&screen<=6)show(screen);
+            }else if(screen>=3&&screen<=6&&editingToday==null)show(screen);
             if(repeat)autoSync(false);
         }else{
             status(denied?"السماح لـ Drive مطلوب":"محفوظ محليًا • تعذّرت المزامنة");
@@ -1010,6 +1011,7 @@ public class MainActivity extends Activity {
     }
     static String visitKey(JSONObject v)throws JSONException{
         if(v.has("deletedId"))return v.getString("deletedId");
+        if(v.has("originalVisitId"))return v.getString("originalVisitId");
         String key=v.getLong("time")+"|"+v.getString("person")+"|"+v.optString("num")+"|"+v.optString("phone")+"|"+v.optString("city")+"|"+v.optString("program");
         try{
             byte[] bytes=java.security.MessageDigest.getInstance("SHA-256").digest(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -1181,7 +1183,7 @@ public class MainActivity extends Activity {
         Toast.makeText(this,"تعذّر حفظ",Toast.LENGTH_LONG).show();
     }
     static long completed(JSONObject row){
-        return "منفّذة".equals(row.optString("state"))?row.optLong("modified",row.optLong("time")):0;
+        return "منفّذة".equals(row.optString("state"))?row.optLong("completedAt",row.optLong("modified",row.optLong("time"))):0;
     }
     static boolean belongs(JSONObject row,int period,java.time.ZonedDateTime now){
         long stamp=completed(row);
@@ -1202,10 +1204,140 @@ public class MainActivity extends Activity {
         try{JSONArray all=rows();for(int i=0;i<all.length();i++)if(belongs(all.getJSONObject(i),period,now))count++;}catch(JSONException ignored){}
         return count;
     }
+    Button editingToday;
+    static JSONObject todayUpdate(JSONObject row,String[] fields,long now)throws JSONException{
+        String id=visitKey(row);
+        if(fields==null)return new JSONObject().put("deletedId",id);
+        long done=completed(row);
+        JSONObject copy=new JSONObject(row.toString());
+        return copy.put("originalVisitId",id).put("completedAt",done)
+            .put("modified",Math.max(now,row.optLong("modified")+1))
+            .put("person",fields[0]).put("city",fields[1]).put("phone",fields[2]).put("num",fields[3]);
+    }
+    void commitToday(JSONObject source,EditText[] inputs){
+        if(screen!=4)return;
+        String[] fields=null;
+        if(inputs!=null){
+            fields=new String[4];
+            for(int i=0;i<4;i++)fields[i]=inputs[i].getText().toString().trim();
+            if(fields[0].isEmpty()){inputs[0].setError("الاسم مطلوب");inputs[0].requestFocus();return;}
+            for(int i=2;i<=3;i++){
+                String old=source.optString(i==2?"phone":"num");
+                if(fields[i].equals(i==2?displayPhone(old):old)){fields[i]=old;continue;}
+                fields[i]=localNumber(fields[i],i==2);
+                if(fields[i]==null){
+                    inputs[i].setError(i==2?"أدخل جوالاً يبدأ بـ 05":"رقم الزيارة يبدأ بـ 7");
+                    inputs[i].requestFocus();return;
+                }
+            }
+        }
+        synchronized(DATA){
+            try{
+                JSONArray all=rows();int found=-1;
+                String key=visitKey(source);
+                for(int i=0;i<all.length();i++){
+                    JSONObject item=all.getJSONObject(i);
+                    if(visitKey(item).equals(key)){
+                        if(found!=-1){message("توجد زيارتان متطابقتان");return;}
+                        found=i;
+                    }else if(fields!=null&&!fields[3].isEmpty()&&!fields[3].equals(source.optString("num"))
+                        &&fields[3].equals(digits(item.optString("num")))){
+                        message("رقم الزيارة موجود مسبقًا");return;
+                    }
+                }
+                if(found<0||!belongs(all.getJSONObject(found),0,java.time.ZonedDateTime.now(RIYADH))
+                    ||source.optLong("modified")!=all.getJSONObject(found).optLong("modified")){
+                    message("تغيّرت الزيارة، راجع السجل");show(4);return;
+                }
+                all.put(found,todayUpdate(all.getJSONObject(found),fields,System.currentTimeMillis()));
+                if(persist(all))show(4);else message("تعذّر حفظ التغيير");
+            }catch(JSONException e){message("تعذّر تحديث الزيارة");}
+        }
+    }
+    void todayTable(List<JSONObject> entries,java.time.LocalDate day){
+        LinearLayout banner=line();
+        TextView date=gridText(weekNames[day.getDayOfWeek().getValue()-1]+"  \u2066"+
+            day.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US))+"\u2069",16,INK,false);
+        date.setBackground(frost(24));date.setPadding(dp(8),0,dp(8),0);
+        android.graphics.drawable.Drawable calendar=getDrawable(android.R.drawable.ic_menu_my_calendar).mutate();
+        calendar.setTint(0xff6243ca);calendar.setBounds(0,0,dp(22),dp(22));
+        date.setCompoundDrawables(null,null,calendar,null);
+        date.setCompoundDrawablePadding(dp(4));
+        banner.addView(date,new LinearLayout.LayoutParams(0,-1,1.55f));
+        banner.addView(new View(this),dp(7),1);
+        TextView count=gridText("الزيارات المنفذة "+entries.size(),15,0xff552eb5,false);
+        count.setBackground(panel(0xcce3dcff,24));count.setPadding(dp(7),0,dp(7),0);
+        banner.addView(count,new LinearLayout.LayoutParams(0,-1,1));
+        add(banner,48,12);
+        LinearLayout grid=column();grid.setBackground(frost(18));grid.setClipToOutline(true);
+        HorizontalScrollView pane=visitPane(grid);pane.setHorizontalScrollBarEnabled(true);
+        add(pane,-1,18);
+        int[] widths={36,175,92,130,96,145};
+        int extra=Math.max(0,getResources().getDisplayMetrics().widthPixels-body.getPaddingLeft()-body.getPaddingRight()-dp(674));
+        String[] titles={"#","الاسم","المدينة","الجوال","رقم الزيارة","الإجراءات"};
+        LinearLayout head=line();head.setBackgroundColor(0xffdfd9ff);
+        for(int i=0;i<6;i++){
+            widths[i]=dp(widths[i])+(i==1?extra:0);
+            head.addView(gridText(titles[i],15,0xff47288c,false),widths[i],-1);
+        }
+        grid.addView(head,-1,dp(46));
+        int index=0;
+        for(JSONObject item:entries){
+            LinearLayout row=line();row.setBackgroundColor((index%2==0)?0xeaffffff:0xddf6f5ff);
+            row.addView(text(String.valueOf(++index),15,INK),widths[0],-1);
+            String[] values={item.optString("person"),item.optString("city"),displayPhone(item.optString("phone")),item.optString("num")};
+            EditText[] fields=new EditText[4];
+            for(int j=0;j<4;j++){
+                TextView label=gridText(values[j],16,INK,j>=2);
+                label.setPadding(dp(3),0,dp(3),0);
+                label.setTooltipText(values[j]);row.addView(label,widths[j+1],-1);
+            }
+            LinearLayout actions=line();actions.setGravity(Gravity.CENTER);
+            Button edit=action("تعديل",0xffe9e3ff,0xff542bad,null);
+            Button remove=action("حذف",0xffffe5f0,0xffac184d,null);
+            for(Button btn:new Button[]{edit,remove}){
+                btn.setTextSize(14);btn.setMinWidth(0);btn.setMinimumWidth(0);
+                btn.setPadding(0,0,0,0);actions.addView(btn,dp(64),dp(48));
+                if(btn==edit)actions.addView(new View(this),dp(6),1);
+            }
+            row.addView(actions,widths[5],-1);
+            edit.setOnClickListener(v->{
+                if(editingToday==edit){commitToday(item,fields);return;}
+                if(editingToday!=null){message("احفظ التعديل الحالي أو ارجع لإلغائه");return;}
+                editingToday=edit;edit.setText("حفظ");edit.setTextColor(WHITE);edit.setBackground(panel(0xff047765,17));
+                for(int j=0;j<4;j++){
+                    EditText input=new EditText(this);fields[j]=input;
+                    input.setSingleLine();input.setTextSize(14);input.setGravity(Gravity.CENTER);
+                    input.setTextColor(INK);input.setHint(titles[j+1]);input.setContentDescription(titles[j+1]);
+                    if(j>=2){input.setInputType(j==2?InputType.TYPE_CLASS_PHONE:InputType.TYPE_CLASS_NUMBER);input.setTextDirection(View.TEXT_DIRECTION_LTR);}
+                    input.setText(values[j]);input.setPadding(dp(3),0,dp(3),0);
+                    GradientDrawable bg=panel(WHITE,10);bg.setStroke(dp(1),0xff8065e3);input.setBackground(bg);
+                    row.removeViewAt(j+1);row.addView(input,j+1,new LinearLayout.LayoutParams(widths[j+1],dp(48)));
+                }
+                fields[0].requestFocus();pane.post(()->pane.scrollTo(grid.getWidth(),0));
+            });
+            remove.setOnClickListener(v->{
+                if(editingToday!=null&&editingToday!=edit){message("احفظ التعديل الحالي أولًا");return;}
+                new android.app.AlertDialog.Builder(this).setTitle("حذف الزيارة؟")
+                    .setMessage(values[0]+"  "+values[3]).setNegativeButton("رجوع",null)
+                    .setPositiveButton("حذف",(d,i)->commitToday(item,null)).show();
+            });
+            grid.addView(row,-1,dp(64));
+            View separator=new View(this);separator.setBackgroundColor(0xffdfdbfa);grid.addView(separator,-1,dp(1));
+        }
+    }
     void list(int period){
         java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
         try{
             JSONArray all=rows(); int count=0;
+            if(period==0){
+                List<JSONObject> today=new ArrayList<>();
+                for(int i=0;i<all.length();i++)if(belongs(all.getJSONObject(i),0,now))today.add(all.getJSONObject(i));
+                if(!today.isEmpty()){
+                    today.sort((a,b)->Long.compare(completed(b),completed(a)));
+                    todayTable(today,now.toLocalDate());return;
+                }
+            }
             TreeMap<Long,List<String>> sorted=new TreeMap<>(Collections.reverseOrder());
             for(int i=0;i<all.length();i++){
                 JSONObject r=all.getJSONObject(i); long time=completed(r);
@@ -2320,7 +2452,7 @@ public class MainActivity extends Activity {
             refreshDay();
             if(screen==7)refreshLocks();
             java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
-            if(screen>=3&&screen<=6)show(screen);
+            if(screen>=3&&screen<=6&&editingToday==null)show(screen);
             java.time.ZonedDateTime boundary=now.toLocalDate().atTime(23,59).atZone(RIYADH);
             if(!now.isBefore(boundary))boundary=now.toLocalDate().atTime(23,59,59).atZone(RIYADH);
             if(!now.isBefore(boundary))boundary=now.toLocalDate().plusDays(1).atStartOfDay(RIYADH);
@@ -3319,6 +3451,7 @@ public class MainActivity extends Activity {
         note.setText("تعذّر حفظ الزيارات");
     }
     public void onBackPressed(){
+        if(screen==4&&editingToday!=null){show(4);return;}
         if(screen==7){if(highlighted!=null)markVisit(highlighted);else if(!reading)super.onBackPressed();return;}
         if(menu!=null&&menu.getVisibility()==View.VISIBLE)menu.setVisibility(View.GONE);
         else if(screen==0)super.onBackPressed();
