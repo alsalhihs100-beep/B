@@ -2386,7 +2386,7 @@ public class MainActivity extends Activity {
         final java.util.concurrent.ExecutorService reader=java.util.concurrent.Executors.newSingleThreadExecutor();
         com.googlecode.tesseract.android.TessBaseAPI engine;
         int px(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
-        static int scanInset(int height){return Math.round(height*.225f);}
+        static int scanInset(int height){return Math.round(height*.25f);}
         static int[] enhance(byte[] gray,int stride,int left,int top,int width,int height){
             int[] hist=new int[256];
             int samples=0;
@@ -2507,7 +2507,7 @@ public class MainActivity extends Activity {
                 for(;id<Camera.getNumberOfCameras();id++){
                     Camera.getCameraInfo(id,info);if(info.facing==Camera.CameraInfo.CAMERA_FACING_BACK)break;
                 }
-                cam=Camera.open(id);hint.setText(SCAN_HINT);
+                cam=Camera.open(id);ratio=100;noZoom=false;settleUntil=0;hint.setText(SCAN_HINT);
                 int rotation=(info.orientation-getWindowManager().getDefaultDisplay().getRotation()*90+360)%360;
                 Camera.Parameters params=cam.getParameters();
                 Camera.Size size=previewSize(params.getSupportedPreviewSizes());
@@ -2527,7 +2527,7 @@ public class MainActivity extends Activity {
                 cam.setPreviewCallbackWithBuffer((bytes,c)->{
                     if(c!=cam||bytes==null)return;
                     long now=android.os.SystemClock.elapsedRealtime();
-                    if(!busy && now-last>=360){
+                    if(!busy && now>=settleUntil && now-last>=360){
                         busy=true;last=now;
                         byte[] copy=Arrays.copyOf(bytes,w*h);
                         reader.execute(()->{
@@ -2570,18 +2570,65 @@ public class MainActivity extends Activity {
                 rgb[y*width+x]=0xff000000|Math.max(0,Math.min(255,(v-lo)*255/(hi-lo)))*65793;
             }
             Bitmap small=Bitmap.createBitmap(rgb,width,height,Bitmap.Config.ARGB_8888);
-            int scale=height<26?3:height<64?2:1;
+            int scale=height<18?4:height<26?3:height<64?2:1;
             Bitmap large=Bitmap.createScaledBitmap(small,width*scale,height*scale,true);
             try{
                 com.googlecode.tesseract.android.TessBaseAPI api=number?numeric:arabic;
                 api.setImage(large);api.setPageSegMode(number?7:13);
                 String raw=api.getUTF8Text();
-                if(raw==null||raw.trim().isEmpty()){api.setPageSegMode(number?13:7);raw=api.getUTF8Text();}
+                if(raw==null||raw.trim().isEmpty()||(number&&!digits(raw).matches("7[0-9]{5,6}|05[0-9]{8}"))){
+                    api.setPageSegMode(number?13:7);
+                    String alternative=api.getUTF8Text();
+                    if(alternative!=null&&!alternative.trim().isEmpty()&&(!number||digits(alternative).matches("7[0-9]{5,6}|05[0-9]{8}")))raw=alternative;
+                }
                 return raw==null?"":raw.replaceAll("[\\u200e\\u200f\\u202a-\\u202eـ]","").trim();
             }finally{if(large!=small)large.recycle();small.recycle();}
         }
+        static int targetRatio(int current,int w,int h,int width,int height,int gap,int[][] lines){
+            double limit=1.55;
+            for(int[] line:lines){
+                int dx=Math.max(Math.abs(2*line[0]-w),Math.abs(2*line[2]-w));
+                int dy=Math.max(Math.abs(2*line[1]-h),Math.abs(2*line[3]-h));
+                limit=Math.min(limit,current*.88*width/Math.max(1,dx)/100);
+                limit=Math.min(limit,current*.88*height/Math.max(1,dy)/100);
+            }
+            double goal=current*.155*height/Math.max(1,gap);
+            return Math.max(100,(int)Math.min(goal,limit*100));
+        }
+        volatile int ratio=100;
+        int missCount;
+        long retryZoomAt;
+        long settleUntil,lastFocus;
+        boolean noZoom;
+        void adjust(int token,int target,boolean refocus){
+            runOnUiThread(()->{
+                if(token!=generation||cam==null||!active)return;
+                long now=android.os.SystemClock.elapsedRealtime();
+                if(!noZoom&&Math.abs(target-ratio)>=12){
+                    try{
+                        Camera.Parameters p=cam.getParameters();
+                        if(p.isZoomSupported()&&p.getZoomRatios()!=null){
+                            List<Integer> values=p.getZoomRatios();
+                            int best=0;
+                            for(int j=1;j<values.size()&&j<=p.getMaxZoom();j++)
+                                if(values.get(j)<=target&&values.get(j)>values.get(best))best=j;
+                            if(best!=p.getZoom()){
+                                p.setZoom(best);cam.setParameters(p);
+                                ratio=values.get(best);settleUntil=now+520;refocusAfterZoom();
+                                return;
+                            }
+                        }else noZoom=true;
+                    }catch(RuntimeException ignored){noZoom=true;}
+                }
+                if(refocus&&now-lastFocus>2500){lastFocus=now;focus();settleUntil=now+420;}
+            });
+        }
+        void refocusAfterZoom(){
+            lastFocus=android.os.SystemClock.elapsedRealtime();
+            focus();
+        }
         int cardLines;
-        String[] card(byte[] gray,int w,int h,int left,int top,int width,int height)throws IOException{
+        String[] card(byte[] gray,int w,int h,int left,int top,int width,int height,int token)throws IOException{
             ArrayList<int[]> lines=CardLines.find(gray,w,h,left,top,width,height);cardLines=lines.size();
             String[] known=null;
             int tries=0;
@@ -2592,6 +2639,10 @@ public class MainActivity extends Activity {
                 if(id[2]-id[0]>gap*3.8||phone[2]-phone[0]<gap*1.6||Math.abs(id[2]-phone[2])>gap||
                     Math.abs(city[2]-id[2])>gap||Math.abs(name[2]-id[2])>gap)continue;
                 if(++tries>4)break;
+                if(tries==1&&prior==null&&android.os.SystemClock.elapsedRealtime()>=retryZoomAt){
+                    int target=targetRatio(ratio,w,h,width,height,gap,new int[][]{name,id,city,phone});
+                    if(target>=ratio+12)adjust(token,target,false);
+                }
                 String visit=digits(readLine(gray,w,h,id,true));
                 if(!visit.matches("7[0-9]{5,6}"))continue;
                 String mobile=localNumber(digits(readLine(gray,w,h,phone,true)),true);
@@ -2607,10 +2658,12 @@ public class MainActivity extends Activity {
         }
         void readFrame(int token,byte[] gray,int w,int h){
             if(token!=generation)return;
-            if(priorToken!=token){prior=null;priorToken=token;}
+            if(priorToken!=token){prior=null;priorToken=token;missCount=0;}
             try{
                 int left=w*35/1000,top=scanInset(h),width=w-2*left,height=h-2*top;
-                String[] d=card(gray,w,h,left,top,width,height);
+                int beforeZoom=ratio;
+                String[] d=card(gray,w,h,left,top,width,height,token);
+                if(beforeZoom!=ratio){prior=null;return;}
                 if(d==null){
                 if(engine==null){
                     File dir=prepareModels(this);
@@ -2627,7 +2680,15 @@ public class MainActivity extends Activity {
                 }
                 if(token!=generation)return;
                 String[] old=prior;prior=d;
-                if(d==null){status(token,SCAN_HINT,null,cardLines>=3?4:0,"");return;}
+                if(d==null){
+                    missCount++;
+                    if(missCount==2||missCount%5==0){
+                        if(ratio>100)retryZoomAt=android.os.SystemClock.elapsedRealtime()+6000;
+                        adjust(token,100,cardLines>=2);
+                    }
+                    status(token,SCAN_HINT,null,cardLines>=3?4:0,"");return;
+                }
+                missCount=0;
                 if(seen.contains(d[2])){status(token,"محفوظة · مرّر للتالية",null,2,d[2]);return;}
                 if(!sameTabletVisit(old,d)){status(token,"ثبّت الزيارة "+d[2]+" للتحقق",null,5,d[2]);return;}
                 if(!d[1].equals(old[1]))d[1]="";
