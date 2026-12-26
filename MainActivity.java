@@ -1656,7 +1656,7 @@ public class MainActivity extends Activity {
             reportText(c,pen,month,458,115,225,18);
             reportText(c,pen,"إجمالي الزيارات المنفذة "+entries.size(),141,115,235,16);
             int[] x={22,222,367,510,573};
-            float step=Math.min(48f,624f/(days.size()+1));
+            float step=Math.min(48f,580f/(days.size()+1));
             float size=Math.min(17f,step*.62f);
             pen.setColor(0xffe7e7e7);c.drawRect(22,169,573,169+step,pen);
             String[] names={"عدد الزيارات المنفذة","التاريخ","اليوم","الرقم"};
@@ -1668,7 +1668,15 @@ public class MainActivity extends Activity {
                 String[] values={count+(count>=3&&count<=10?" زيارات":" زيارة"),d.format(fmt),weekNames[d.getDayOfWeek().getValue()-1],String.valueOf(index)};
                 for(int j=0;j<4;j++)reportText(c,pen,values[j],(x[j]+x[j+1])/2f,169+(index+.5f)*step,x[j+1]-x[j]-8,size);
             }
-            for(int pos:x)c.drawLine(pos,169,pos,169+(index+1)*step,pen);
+            float footer=169+(index+1)*step;
+            pen.setColor(0xffededed);
+            c.drawRect(22,footer,573,footer+46,pen);
+            String amount=String.format(Locale.US,"%,d",reportIncome(entries));
+            reportText(c,pen,"إجمالي الدخل = "+amount+" ريال",297.5f,footer+23,525,19);
+            c.drawLine(22,footer,22,footer+46,pen);
+            c.drawLine(573,footer,573,footer+46,pen);
+            c.drawLine(22,footer+46,573,footer+46,pen);
+            for(int pos:x)c.drawLine(pos,169,pos,footer,pen);
             for(int i=0;i<=index+1;i++)c.drawLine(22,169+i*step,573,169+i*step,pen);
         }finally{pdf.finishPage(page);}
     }
