@@ -1277,11 +1277,11 @@ public class MainActivity extends Activity {
         if(entries==null||day==null){message("أعد اختيار PDF لحفظ التقرير");return;}
         BACKUP.execute(()->{
             try{
-                try(android.graphics.pdf.PdfDocument pdf=new android.graphics.pdf.PdfDocument();
-                    OutputStream out=getContentResolver().openOutputStream(uri,"w")){
+                android.graphics.pdf.PdfDocument pdf=new android.graphics.pdf.PdfDocument();
+                try(OutputStream out=getContentResolver().openOutputStream(uri,"w")){
                     if(out==null)throw new IOException();
                     drawReport(pdf,entries,day);pdf.writeTo(out);
-                }
+                }finally{pdf.close();}
                 runOnUiThread(()->message("تم حفظ ملف PDF"));
             }catch(Exception e){runOnUiThread(()->message("تعذّر حفظ PDF، اختر موقعًا آخر"));}
         });
