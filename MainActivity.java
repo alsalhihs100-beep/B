@@ -1211,11 +1211,7 @@ public class MainActivity extends Activity {
         java.time.LocalDate date=java.time.Instant.ofEpochMilli(stamp).atZone(RIYADH).toLocalDate();
         java.time.LocalDate today=now.toLocalDate();
         boolean rolled=now.getHour()==23&&now.getMinute()==59;
-        if(row.has("sentToMonth")){
-            if(period<2)return false;
-            return java.time.YearMonth.from(date).equals(java.time.YearMonth.from(today))||
-                java.time.YearMonth.from(java.time.LocalDate.ofEpochDay(row.optLong("sentToMonth"))).equals(java.time.YearMonth.from(today));
-        }
+        if(row.has("sentToMonth")&&period<2)return false;
         boolean sent=row.optBoolean("sentToWeek",false);
         if(period==0)return date.equals(today)&&!rolled&&!sent;
         if(period==1&&sent&&date.equals(today))return true;
@@ -1252,6 +1248,11 @@ public class MainActivity extends Activity {
         }
         return groups;
     }
+    static java.time.LocalDate[] monthRange(java.time.LocalDate sunday,java.time.LocalDate month){
+        java.time.LocalDate first=month.withDayOfMonth(1),last=month.withDayOfMonth(month.lengthOfMonth());
+        java.time.LocalDate saturday=sunday.plusDays(6);
+        return new java.time.LocalDate[]{sunday.isBefore(first)?first:sunday,saturday.isAfter(last)?last:saturday};
+    }
     static String weekOrdinal(java.time.LocalDate start,java.time.LocalDate month){
         long number=(start.toEpochDay()-sunday(month.withDayOfMonth(1)).toEpochDay())/7;
         String[] labels={"الأول","الثاني","الثالث","الرابع","الخامس","السادس"};
@@ -1274,7 +1275,10 @@ public class MainActivity extends Activity {
             String[] values={weekNames[day.getDayOfWeek().getValue()-1],day.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US)),String.valueOf(visits.size())};
             if(monthly){
                 values[0]=weekOrdinal(day,reportDay);
-                values[1]="الأحد "+values[1]+" إلى السبت "+day.plusDays(6).format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US));
+                java.time.LocalDate[] limits=monthRange(day,reportDay);
+                java.time.format.DateTimeFormatter fmt=java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US);
+                values[1]=weekNames[limits[0].getDayOfWeek().getValue()-1]+" "+limits[0].format(fmt);
+                if(!limits[0].equals(limits[1]))values[1]+=" إلى "+weekNames[limits[1].getDayOfWeek().getValue()-1]+" "+limits[1].format(fmt);
             }
             for(int j=0;j<3;j++){
                 View cell;
@@ -1430,9 +1434,9 @@ public class MainActivity extends Activity {
             if(!readyReport())return;
             List<JSONObject> selected=todayReport;
             int excluded=0;
-            for(JSONObject item:selected)if(removedFrom(item,weekly?2:1))excluded++;
+            for(JSONObject item:selected)if(weekly?!belongs(item,2,java.time.ZonedDateTime.now(RIYADH)):removedFrom(item,1))excluded++;
             new android.app.AlertDialog.Builder(this).setTitle(target+"؟")
-                .setMessage("عدد الزيارات التي ستُنقل "+(selected.size()-excluded)+" مع الاحتفاظ بتاريخ التنفيذ."+(excluded==0?"":"\nستبقى هنا "+excluded+" زيارة حُذفت من السجل المطلوب."))
+                .setMessage("عدد الزيارات التي ستُنقل "+(selected.size()-excluded)+" مع الاحتفاظ بتاريخ التنفيذ."+(excluded==0?"":"\nستبقى هنا "+excluded+" زيارة محذوفة من الوجهة أو خارج الفترة."))
                 .setNegativeButton("رجوع",null).setPositiveButton("نقل",(d,i)->transferReport(selected,weekly)).show();
         });
         transfer.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
@@ -1475,12 +1479,12 @@ public class MainActivity extends Activity {
                     if(!belongs(item,weekly?1:0,now))continue;
                     Long version=expected.remove(visitKey(item));
                     if(version==null||version!=item.optLong("modified")){show(origin);message("تغيرت القائمة، راجعها قبل النقل");return;}
-                    if(removedFrom(item,weekly?2:1)){skipped++;continue;}
+                    if(weekly?!belongs(item,2,now):removedFrom(item,1)){skipped++;continue;}
                     moveCompleted(item,now.toInstant().toEpochMilli(),weekly);moved++;
                 }
                 if(moved+skipped!=selected.size()){show(origin);message("تغيرت القائمة، أعد المحاولة");return;}
-                if(moved==0){message("الزيارات محذوفة من السجل المطلوب وبقيت هنا");return;}
-                if(persist(all)){show(origin+1);message(skipped>0?"تم نقل "+moved+" وبقيت "+skipped+" محذوفة من الوجهة":weekly?"تم نقل الزيارات إلى الشهر":"تم نقل الزيارات إلى الأسبوع");}
+                if(moved==0){message("لا توجد زيارات متاحة للنقل لهذه الفترة");return;}
+                if(persist(all)){show(origin+1);message(skipped>0?"تم نقل "+moved+" وبقيت "+skipped+" في السجل الأصلي":weekly?"تم نقل الزيارات إلى الشهر":"تم نقل الزيارات إلى الأسبوع");}
                 else message("تعذّر حفظ النقل");
             }catch(JSONException e){message("تعذّر نقل الزيارات");}
         }
