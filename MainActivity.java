@@ -721,6 +721,78 @@ public class MainActivity extends Activity {
     }
     android.app.Dialog exitProgress;
     boolean leaving;
+    void openTrash(){
+        if(reading||leaving){message("انتظر انتهاء العملية الحالية");return;}
+        List<JSONObject> items=new ArrayList<>();
+        try{
+            JSONArray all=rows();
+            for(int i=0;i<all.length();i++){
+                JSONObject row=all.getJSONObject(i);
+                if(!row.has("deletedId")&&row.optInt("removedPeriods")!=0)items.add(row);
+            }
+        }catch(JSONException e){message("تعذّر عرض المحذوفات");return;}
+        items.sort((a,b)->Long.compare(b.optLong("trashTime"),a.optLong("trashTime")));
+        android.app.Dialog dialog=new android.app.Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout box=column();box.setBackground(frost(24));box.setPadding(dp(12),dp(12),dp(12),dp(12));
+        box.addView(text("المحذوفات  ·  "+items.size(),21,INK),-1,dp(48));
+        ScrollView scroll=new ScrollView(this);LinearLayout list=column();scroll.addView(list);
+        box.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        if(items.isEmpty())list.addView(text("لا توجد زيارات محذوفة",16,SLATE),-1,dp(80));
+        for(JSONObject item:items){
+            LinearLayout card=column();card.setBackground(panel(WHITE,16));card.setPadding(dp(10),dp(10),dp(10),dp(8));
+            String name=item.optString("person");
+            String details=android.text.TextUtils.join("  ·  ",java.util.Arrays.asList(name,item.optString("city"),item.optString("num")).stream().filter(v->!v.isEmpty()).toArray());
+            card.addView(text(details,16,INK),-1,-2);
+            List<String> labels=new ArrayList<>();
+            for(int p=0;p<4;p++)if(removedFrom(item,p))labels.add(p==3?"زياراتي":periods[p]);
+            long stamp=completed(item)>0?completed(item):item.optLong("scheduled");
+            java.time.LocalDate date=stamp>0?scheduledDay(stamp):java.time.LocalDate.ofEpochDay(item.optLong("primaryDay",scheduledDay(item.optLong("time")).toEpochDay()));
+            String when=date.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US));
+            card.addView(text(when+"  ·  "+displayPhone(item.optString("phone")),14,SLATE),-1,-2);
+            TextView source=text(android.text.TextUtils.join("، ",labels),13,0xff5141cc);source.setPadding(0,dp(3),0,dp(8));card.addView(source,-1,-2);
+            LinearLayout buttons=line();
+            Button restore=action("استرجاع",0xffdaf6ed,0xff006851,v->trashAction(dialog,item,false));
+            Button purge=action("حذف نهائي",0xffffe5ee,0xffa30d39,v->
+                new android.app.AlertDialog.Builder(this).setTitle("حذف نهائي من كل السجلات؟")
+                .setMessage(details+"\n"+when+"\nستُحذف الزيارة من كل السجلات والمحذوفات، ولن تتمكن من استرجاعها.")
+                .setNegativeButton("رجوع",null).setPositiveButton("حذف نهائي",(d,i)->trashAction(dialog,item,true)).show());
+            for(Button button:new Button[]{restore,purge}){
+                button.setTextSize(14);buttons.addView(button,new LinearLayout.LayoutParams(0,dp(48),1));
+                if(button==restore)buttons.addView(new View(this),dp(8),1);
+            }
+            card.addView(buttons,-1,-2);
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.bottomMargin=dp(10);list.addView(card,params);
+        }
+        box.addView(action("إغلاق",0xff493cc0,WHITE,v->dialog.dismiss()),-1,dp(48));
+        dialog.setContentView(box);
+        dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        dialog.show();dialog.getWindow().setLayout(Math.min(dp(440),getResources().getDisplayMetrics().widthPixels-dp(24)),(int)(getResources().getDisplayMetrics().heightPixels*.77));
+    }
+    static JSONObject trashResult(JSONObject current,boolean purge)throws JSONException{
+        return purge?new JSONObject().put("deletedId",visitKey(current)):restoreVisit(current);
+    }
+    void trashAction(android.app.Dialog dialog,JSONObject source,boolean purge){
+        if(!dialog.isShowing()||leaving||isFinishing())return;
+        synchronized(DATA){
+            try{
+                JSONArray all=rows();int found=-1;String key=visitKey(source);
+                for(int i=0;i<all.length();i++){
+                    JSONObject current=all.getJSONObject(i);
+                    if(!key.equals(visitKey(current)))continue;
+                    if(found!=-1||current.optInt("removedPeriods")==0||!current.toString().equals(source.toString())){
+                        found=-1;break;
+                    }
+                    found=i;
+                }
+                if(found<0){dialog.dismiss();message("تغيّرت الزيارة، راجع المحذوفات");openTrash();return;}
+                all.put(found,trashResult(all.getJSONObject(found),purge));
+                if(!persist(all)){message("تعذّر حفظ التغيير");return;}
+                dialog.dismiss();if(screen==7)show(7);
+                openTrash();message(purge?"تم الحذف النهائي":"تم استرجاع الزيارة بتاريخها الأصلي");
+            }catch(JSONException e){message("تعذّر تحديث المحذوفات");}
+        }
+    }
     void accountPanel(View anchor){
         if(leaving)return;
         LinearLayout card=line();
@@ -730,11 +802,11 @@ public class MainActivity extends Activity {
         glass.setCornerRadius(dp(23));
         glass.setStroke(dp(1),0xfaffffff);
         card.setBackground(glass);
-        android.widget.PopupWindow popup=new android.widget.PopupWindow(card,dp(116),dp(64),true);
+        android.widget.PopupWindow popup=new android.widget.PopupWindow(card,dp(168),dp(64),true);
         popup.setOutsideTouchable(true);
         popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         popup.setElevation(dp(5));
-        String[] names={profile.isEmpty()?"الدخول بحساب Google":"مزامنة","تسجيل خروج"};
+        String[] names={profile.isEmpty()?"الدخول بحساب Google":"مزامنة","المحذوفات","تسجيل خروج"};
         for(int i=0;i<names.length;i++){
             final int selected=i;
             FrameLayout entry=new FrameLayout(this);
@@ -745,8 +817,8 @@ public class MainActivity extends Activity {
                 android.content.res.ColorStateList.valueOf(0x225147d8),null,panel(WHITE,17)));
             View icon=new View(this){
                 final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
-                final int tint=new int[]{0x805de2d2,0x80ff91a7}[selected];
-                final int ink=new int[]{0xff00675e,0xffad2149}[selected];
+                final int tint=new int[]{0x805de2d2,0x899d90ff,0x80ff91a7}[selected];
+                final int ink=new int[]{0xff00675e,0xff4737bb,0xffad2149}[selected];
                 final RectF tile=new RectF(1,1,39,39);
                 final LinearGradient wash=new LinearGradient(4,1,32,39,
                     new int[]{0xfbffffff,tint,0xbaffffff},new float[]{0,.72f,1},Shader.TileMode.CLAMP);
@@ -774,6 +846,11 @@ public class MainActivity extends Activity {
                         c.drawArc(10,10,30,30,16,140,false,pen);
                         mark.moveTo(29,10);mark.lineTo(29,16);mark.lineTo(23,16);
                         mark.moveTo(11,30);mark.lineTo(11,24);mark.lineTo(17,24);
+                    }else if(selected==1){
+                        mark.moveTo(10,13);mark.lineTo(30,13);
+                        mark.moveTo(16,13);mark.lineTo(17,9);mark.lineTo(23,9);mark.lineTo(24,13);
+                        mark.moveTo(12,14);mark.lineTo(14,30);mark.lineTo(26,30);mark.lineTo(28,14);
+                        mark.moveTo(18,18);mark.lineTo(18,25);mark.moveTo(22,18);mark.lineTo(22,25);
                     }else{
                         mark.moveTo(20,10);mark.lineTo(13,10);mark.quadTo(10,10,10,13);
                         mark.lineTo(10,27);mark.quadTo(10,30,13,30);mark.lineTo(20,30);
@@ -792,6 +869,7 @@ public class MainActivity extends Activity {
                     else if(!syncing)autoSync(true);
                     return;
                 }
+                if(selected==1){openTrash();return;}
                 if(profile.isEmpty())closeAccount(true);else syncAndExit();
             });
             card.addView(entry,dp(52),dp(52));
@@ -1034,10 +1112,7 @@ public class MainActivity extends Activity {
                 if(v.has("deletedId"))joined.put(pos,v);
                 else if(!prior.has("deletedId")){
                     JSONObject winner=v.optLong("modified")>prior.optLong("modified")?v:prior;
-                    int removed=v.optInt("removedPeriods",0)|prior.optInt("removedPeriods",0);
-                    if(removed!=winner.optInt("removedPeriods",0))
-                        winner=new JSONObject(winner.toString()).put("removedPeriods",removed);
-                    joined.put(pos,winner);
+                    joined.put(pos,mergeRemovals(winner,winner==v?prior:v));
                 }
             }
         }
@@ -1107,7 +1182,7 @@ public class MainActivity extends Activity {
         for(int i=0;i<list.length();i++){
             JSONObject row=list.getJSONObject(i);
             if(inPrimary(row))return Long.MIN_VALUE;
-            if(!row.has("deletedId")&&completed(row)==0&&row.optLong("scheduled")>0)
+            if(!row.has("deletedId")&&!removedFrom(row,3)&&completed(row)==0&&row.optLong("scheduled")>0)
                 first=Math.min(first,row.optLong("scheduled"));
         }
         if(first==Long.MAX_VALUE)return Long.MIN_VALUE;
@@ -1115,7 +1190,7 @@ public class MainActivity extends Activity {
         for(int i=0;i<list.length();i++){
             JSONObject row=list.getJSONObject(i);
             long stamp=row.optLong("scheduled");
-            if(row.has("deletedId")||completed(row)>0||stamp<=0||!day.equals(scheduledDay(stamp)))continue;
+            if(row.has("deletedId")||removedFrom(row,3)||completed(row)>0||stamp<=0||!day.equals(scheduledDay(stamp)))continue;
             row.put("primaryDay",day.toEpochDay()).put("scheduled",0).put("executionDay",stamp)
                .put("modified",Math.max(now,row.optLong("modified")+1));
             row.remove("state");
@@ -1202,7 +1277,31 @@ public class MainActivity extends Activity {
         return (row.optInt("removedPeriods",0)&(1<<period))!=0;
     }
     static JSONObject removeFrom(JSONObject row,int period)throws JSONException{
-        return new JSONObject(row.toString()).put("removedPeriods",row.optInt("removedPeriods",0)|(1<<period));
+        if(removedFrom(row,period))return row;
+        return new JSONObject(row.toString()).put("removedPeriods",row.optInt("removedPeriods",0)|(1<<period))
+            .put("trashRev"+period,trashRev(row,period)+1).put("trashTime",System.currentTimeMillis());
+    }
+    // Each period has its own revision. Odd means deleted, even means restored.
+    static long trashRev(JSONObject row,int p){
+        return row.optLong("trashRev"+p,removedFrom(row,p)?1L:0L);
+    }
+    static JSONObject mergeRemovals(JSONObject winner,JSONObject other)throws JSONException{
+        JSONObject out=winner;
+        int mask=winner.optInt("removedPeriods");
+        for(int p=0;p<4;p++){
+            long rev=trashRev(other,p);
+            if(rev<=trashRev(winner,p))continue;
+            if(out==winner)out=new JSONObject(winner.toString());
+            out.put("trashRev"+p,rev);
+            mask=(rev&1)==1?mask|(1<<p):mask&~(1<<p);
+        }
+        if(out!=winner)out.put("removedPeriods",mask).put("trashTime",Math.max(winner.optLong("trashTime"),other.optLong("trashTime")));
+        return out;
+    }
+    static JSONObject restoreVisit(JSONObject row)throws JSONException{
+        JSONObject out=new JSONObject(row.toString());
+        for(int p=0;p<4;p++)if(removedFrom(row,p))out.put("trashRev"+p,trashRev(row,p)+1);
+        return out.put("removedPeriods",0);
     }
     static boolean belongs(JSONObject row,int period,java.time.ZonedDateTime now){
         if(removedFrom(row,period))return false;
@@ -2708,7 +2807,7 @@ public class MainActivity extends Activity {
         return local.toLocalDate().toEpochDay()+(local.toLocalTime().isBefore(java.time.LocalTime.of(23,59,59))?0:1);
     }
     static boolean inPrimary(JSONObject row){
-        return row!=null&&!row.has("deletedId")&&row.optLong("scheduled")==0&&completed(row)==0;
+        return row!=null&&!row.has("deletedId")&&!removedFrom(row,3)&&row.optLong("scheduled")==0&&completed(row)==0;
     }
     static long resolveDay(JSONArray entries,long today,long checked,long pinned){
         long earliest=Long.MAX_VALUE;
@@ -2857,7 +2956,7 @@ public class MainActivity extends Activity {
         TreeMap<java.time.LocalDate,JSONArray> groups=new TreeMap<>();
         for(int i=0;i<source.length();i++){
             JSONObject entry=source.getJSONObject(i);
-            if(entry.has("deletedId")||completed(entry)>0)continue;
+            if(entry.has("deletedId")||removedFrom(entry,3)||completed(entry)>0)continue;
             long stamp=entry.optLong("scheduled");
             if(stamp<=0)primary.put(entry);
             else groups.computeIfAbsent(scheduledDay(stamp),k->new JSONArray()).put(entry);
@@ -2868,7 +2967,7 @@ public class MainActivity extends Activity {
         JSONArray result=new JSONArray();
         for(int i=0;i<entries.length();i++){
             JSONObject row=entries.getJSONObject(i);
-            if(row.has("deletedId")||completed(row)>0)continue;
+            if(row.has("deletedId")||removedFrom(row,3)||completed(row)>0)continue;
             long stamp=row.optLong("scheduled");
             long assigned=stamp>0?scheduledDay(stamp).toEpochDay():row.optLong("primaryDay",fallback);
             if(assigned==day)result.put(row);
@@ -2977,7 +3076,7 @@ public class MainActivity extends Activity {
                 JSONArray all=rows();
                 for(int j=0;j<all.length();j++){
                     JSONObject r=all.getJSONObject(j);
-                    if(r.optLong("scheduled")>0&&completed(r)==0&&day.equals(scheduledDay(r.optLong("scheduled"))))
+                    if(!removedFrom(r,3)&&r.optLong("scheduled")>0&&completed(r)==0&&day.equals(scheduledDay(r.optLong("scheduled"))))
                         r.put("scheduled",target).put("modified",Math.max(System.currentTimeMillis(),r.optLong("modified")+1));
                 }
                 if(persist(all))show(7);else message("تعذّر الحفظ");
@@ -3640,7 +3739,7 @@ public class MainActivity extends Activity {
                     if(!visitKey(item).equals(visitKey(source)))continue;
                     if(item.optLong("modified")!=source.optLong("modified")){message("تم تحديث الزيارة، أعد المحاولة");show(7);return;}
                     if(state!=null&&date==0&&locked(executionDay(item),java.time.ZonedDateTime.now(RIYADH)))return;
-                    if(state==null)all.put(j,new JSONObject().put("deletedId",visitKey(item)));
+                    if(state==null)all.put(j,removeFrom(item,3));
                     else item.put("executionDay",0).put("state",state).put("scheduled",date).put("modified",Math.max(System.currentTimeMillis(),item.optLong("modified")+1));
                     if(persist(all))show(7);else message("تعذّر حفظ التغيير");
                     return;
