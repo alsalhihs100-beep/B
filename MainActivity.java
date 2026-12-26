@@ -145,6 +145,24 @@ public class MainActivity extends Activity {
         if(!now.toLocalDate().equals(libraryDate)||afterCutoff!=(!now.toLocalTime().isBefore(java.time.LocalTime.of(23,58)))
             ||!store().getString("rows","[]").equals(libraryRows))show(screen);
     }
+    // Keep the month list below the initial viewport, including after resizing.
+    final class MonthScroll extends ScrollView {
+        final LinearLayout sections;
+        MonthScroll(){
+            super(MainActivity.this);
+            sections=new LinearLayout(MainActivity.this);
+            sections.setOrientation(LinearLayout.VERTICAL);
+            addView(sections,-1,-2);
+        }
+        @Override protected void onMeasure(int widthSpec,int heightSpec){
+            View summary=sections.getChildAt(0);
+            if(summary!=null&&MeasureSpec.getMode(heightSpec)==MeasureSpec.EXACTLY){
+                int height=Math.max(0,MeasureSpec.getSize(heightSpec)-getPaddingTop()-getPaddingBottom());
+                if(summary.getMinimumHeight()!=height)summary.setMinimumHeight(height);
+            }
+            super.onMeasure(widthSpec,heightSpec);
+        }
+    }
     void show(int page){
         editingToday=null;todayReport=null;
         boolean refreshingVisits=screen==7&&page==7;
@@ -167,7 +185,7 @@ public class MainActivity extends Activity {
             cover(root);
             return;
         }
-        ScrollView scroll=page==2?new EntryScroll():new ScrollView(this);scroll.setFillViewport(page==2||page==6||page==7);
+        ScrollView scroll=page==2?new EntryScroll():page==6?new MonthScroll():new ScrollView(this);scroll.setFillViewport(page==2||page==6||page==7);
         {
             View backdrop=new View(this);
             backdrop.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
@@ -189,7 +207,9 @@ public class MainActivity extends Activity {
             area.bottomMargin=dp(92);root.addView(scroll,area);
         }else root.addView(scroll);
         body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);
-        body.setPadding(0,0,0,dp(32));scroll.addView(body);
+        body.setPadding(0,0,0,dp(32));
+        if(page==6)((MonthScroll)scroll).sections.addView(body,-1,-2);
+        else scroll.addView(body);
         body.setFocusableInTouchMode(true);
         int inset=page==7?visitInset():Math.max(12,Math.min(32,visitWidth()/22));
         body.setPadding(dp(inset),dp(page==7?10:14),dp(inset),dp(page==7?6:16));
@@ -1575,8 +1595,7 @@ public class MainActivity extends Activity {
         int bottom=(weekly||monthly)&&!todayReport.isEmpty()?82:10;
         if(monthly){
             add(income,44,8);
-            body.addView(new View(this),new LinearLayout.LayoutParams(-1,0,1f));
-            archiveTable();
+            archiveTable(((MonthScroll)scroll).sections);
             ((FrameLayout.LayoutParams)scroll.getLayoutParams()).bottomMargin=dp(bottom);
         }else{
         FrameLayout.LayoutParams summary=new FrameLayout.LayoutParams(-1,dp(44),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
@@ -1693,7 +1712,7 @@ public class MainActivity extends Activity {
     static String monthLabel(java.time.LocalDate day){
         return day.format(java.time.format.DateTimeFormatter.ofPattern("MMMM",new Locale("ar")))+" "+day.getYear();
     }
-    void archiveTable(){
+    void archiveTable(LinearLayout sections){
         LinearLayout grid=column();grid.setBackground(frost(18));grid.setClipToOutline(true);
         LinearLayout head=line();head.setBackgroundColor(0xffdfd9ff);
         head.addView(text("اسم الشهر",15,0xff47288c),new LinearLayout.LayoutParams(0,-1,2));
@@ -1713,7 +1732,9 @@ public class MainActivity extends Activity {
                 grid.addView(row,-1,dp(60));
             }
         }catch(JSONException err){grid.addView(text("تعذّر قراءة الأرشيف",14,INK),-1,dp(48));}
-        add(grid,-1,6);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);
+        params.setMargins(body.getPaddingLeft(),dp(6),body.getPaddingRight(),dp(16));
+        sections.addView(grid,params);
     }
     static int archivePages(int count){return Math.max(1,(count+33)/34);}
     void archivePdf(android.graphics.pdf.PdfDocument pdf,List<JSONObject> entries,java.time.LocalDate day){
