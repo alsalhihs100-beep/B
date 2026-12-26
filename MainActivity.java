@@ -1673,8 +1673,8 @@ public class MainActivity extends Activity {
         for(JSONObject row:entries){
             // Visibility is per period. Any removal excludes the visit from earnings everywhere.
             if(row.has("deletedId")||row.optInt("removedPeriods",0)!=0||completed(row)<=0)continue;
-            String program=row.optString("program").trim().replaceAll("\\s+"," ");
-            if("الضمان الاجتماعي".equals(program)||"ضمان اجتماعي".equals(program)||"الضمان".equals(program))total+=30;
+            String program=row.optString("program","").trim().replaceAll("\\s+"," ");
+            if(program.isEmpty()||"الضمان الاجتماعي".equals(program)||"ضمان اجتماعي".equals(program)||"الضمان".equals(program))total+=30;
             else if("حساب المواطن".equals(program))total+=20;
         }
         return total;
