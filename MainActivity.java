@@ -105,9 +105,9 @@ public class MainActivity extends Activity {
             Object retained=getLastNonConfigurationInstance();
             if(retained instanceof Object[] && profile.equals(((Object[])retained)[0])){
                 pendingReport=(List<JSONObject>)((Object[])retained)[1];
-                pendingDay=(java.time.LocalDate)((Object[])retained)[2];pendingWeekly=(Boolean)((Object[])retained)[3];pendingMonthly=(Boolean)((Object[])retained)[4];
-                chosenDay=(java.time.LocalDate)((Object[])retained)[5];
-                chosenOn=(java.time.LocalDate)((Object[])retained)[6];
+                pendingDay=(java.time.LocalDate)((Object[])retained)[2];
+                chosenDay=(java.time.LocalDate)((Object[])retained)[3];
+                chosenOn=(java.time.LocalDate)((Object[])retained)[4];
             }
             laptop=saved.getBoolean("laptop",true);if(saved.getStringArray("blocks")!=null)blocks=saved.getStringArray("blocks");
             for(int i=0;i<saved.getInt("count");i++)drafts.add(saved.getStringArray("s"+i));
@@ -1326,7 +1326,8 @@ public class MainActivity extends Activity {
         if(date.isAfter(today))return false;
         if(period==2)return java.time.YearMonth.from(date).equals(java.time.YearMonth.from(today));
         if(row.has("sentToMonth"))return false;
-        boolean sent=row.optBoolean("sentToWeek",false);
+        boolean sent=row.optBoolean("sentToWeek",false)||
+            !now.withZoneSameInstant(RIYADH).toLocalTime().isBefore(java.time.LocalTime.of(23,58));
         if(period==0)return date.equals(today)&&!sent;
         return period==1&&!date.isBefore(sunday(today))&&(date.isBefore(today)||sent);
     }
@@ -1398,16 +1399,16 @@ public class MainActivity extends Activity {
                 }else cell=gridText(values[j],15,j==2?0xff552eb5:INK,j==1);
                 row.addView(cell,new LinearLayout.LayoutParams(0,-1,widths[j]));
             }
-            Button view=action("عرض",0xffe9e3ff,0xff542bad,v->previewReport(day,visits,monthly,false));
-            view.setContentDescription("عرض PDF "+values[1]);
+            Button view=action("عرض",0xffe9e3ff,0xff542bad,v->previewReport(day,monthly?visits:rows,monthly,false));
+            view.setContentDescription(monthly?"عرض PDF "+values[1]:"عرض ملخص الأسبوع");
             Button remove=action("حذف",0xffffe5f0,0xffac184d,v->{
                 confirmDelete(()->deleteWeekDay(day,visits,monthly));
             });
             remove.setContentDescription("حذف زيارات "+values[1]);
             LinearLayout actions=line();actions.setPadding(dp(2),0,dp(2),0);
             for(Button button:new Button[]{view,remove}){
-                button.setTextSize(13);button.setMinWidth(0);button.setMinimumWidth(0);button.setPadding(0,0,0,0);
-                actions.addView(button,new LinearLayout.LayoutParams(0,dp(48),1));
+                button.setTextSize(!monthly&&button==view?15:13);button.setMinWidth(0);button.setMinimumWidth(0);button.setPadding(0,0,0,0);
+                actions.addView(button,new LinearLayout.LayoutParams(0,dp(48),!monthly&&button==view?1.35f:1f));
                 if(button==view)actions.addView(new View(this),dp(4),1);
             }
             row.addView(actions,new LinearLayout.LayoutParams(0,-1,widths[3]));grid.addView(row,-1,dp(62));
@@ -1447,10 +1448,10 @@ public class MainActivity extends Activity {
             }catch(JSONException e){message("تعذّر حذف الزيارات");}
         }
     }
-    void saveReport(List<JSONObject> entries,java.time.LocalDate day,boolean weekly,boolean monthly){
-            pendingReport=entries;pendingDay=day;pendingWeekly=weekly;pendingMonthly=monthly;
+    void saveReport(List<JSONObject> entries,java.time.LocalDate day){
+            pendingReport=entries;pendingDay=day;
             Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/pdf").putExtra(Intent.EXTRA_TITLE,(monthly?"زيارات الشهر ":weekly?"زيارات الأسبوع ":"زيارات اليوم ")+day+".pdf");
+                .setType("application/pdf").putExtra(Intent.EXTRA_TITLE,"زيارات الشهر "+day+".pdf");
             try{startActivityForResult(create,97);}
             catch(Exception e){pendingReport=null;message("تعذّر فتح نافذة الحفظ");}
     }
@@ -1466,13 +1467,13 @@ public class MainActivity extends Activity {
         horizontal.addView(image,-2,-2);scroll.addView(horizontal,-1,-2);
         box.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout bar=line();
-        android.graphics.pdf.PdfRenderer[] reader={null};int[] page={0};boolean[] zoom={monthly};
+        android.graphics.pdf.PdfRenderer[] reader={null};int[] page={0};boolean[] zoom={true};
         Button prev=action("السابق",0xffe9e3ff,INK,null),next=action("التالي",0xffe9e3ff,INK,null);
         Runnable render=()->{
             if(reader[0]==null)return;
             try(android.graphics.pdf.PdfRenderer.Page sheet=reader[0].openPage(page[0])){
                 int w=Math.max(240,horizontal.getWidth());
-                if(zoom[0])w=Math.round(w*(monthly?1.35f:2f));
+                if(zoom[0])w=Math.round(w*1.35f);
                 final int width=w;
                 int pixels=Math.min(2200,Math.max(1200,w));
                 Bitmap bitmap=Bitmap.createBitmap(pixels,pixels*sheet.getHeight()/sheet.getWidth(),Bitmap.Config.ARGB_8888);
@@ -1492,21 +1493,21 @@ public class MainActivity extends Activity {
         for(Button b:new Button[]{prev,next,action("إغلاق",0xff493cc0,WHITE,v->dialog.dismiss())}){
             b.setTextSize(14);bar.addView(b,new LinearLayout.LayoutParams(0,dp(48),1));
         }
-        if(monthly){
+        {
             prev.setVisibility(View.GONE);next.setVisibility(View.GONE);
             if(fullMonth)bar.addView(action("حفظ PDF",0xffe9e3ff,INK,v->{
-                dialog.dismiss();saveReport(visits,day,false,true);
+                dialog.dismiss();saveReport(visits,day);
             }),new LinearLayout.LayoutParams(0,dp(48),1));
         }
         box.addView(bar,-1,-2);
         dialog.setContentView(box);dialog.setOnDismissListener(d->{if(reader[0]!=null)reader[0].close();reader[0]=null;image.setImageDrawable(null);});
-        dialog.show();dialog.getWindow().setLayout(monthly?-1:getResources().getDisplayMetrics().widthPixels-dp(12),monthly?-1:(int)(getResources().getDisplayMetrics().heightPixels*.74));
+        dialog.show();dialog.getWindow().setLayout(-1,-1);
         BACKUP.execute(()->{
             File file=null;
             try{
                 file=File.createTempFile("day-",".pdf",getCacheDir());
                 android.graphics.pdf.PdfDocument pdf=new android.graphics.pdf.PdfDocument();
-                try(OutputStream output=new FileOutputStream(file)){if(monthly)summaryPdf(pdf,visits,fullMonth);else drawReport(pdf,visits,day);pdf.writeTo(output);}finally{pdf.close();}
+                try(OutputStream output=new FileOutputStream(file)){summaryPdf(pdf,visits,fullMonth);pdf.writeTo(output);}finally{pdf.close();}
                 android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(file,android.os.ParcelFileDescriptor.MODE_READ_ONLY);
                 android.graphics.pdf.PdfRenderer result;
                 try{result=new android.graphics.pdf.PdfRenderer(fd);}catch(Exception ex){fd.close();throw ex;}
@@ -1518,7 +1519,7 @@ public class MainActivity extends Activity {
             finally{if(file!=null)file.delete();}
         });
     }
-    boolean pendingWeekly,pendingMonthly;
+
     static long reportIncome(List<JSONObject> entries){
         long total=0;
         for(JSONObject row:entries){
@@ -1538,7 +1539,7 @@ public class MainActivity extends Activity {
     }
     void reportBar(FrameLayout root,ScrollView scroll){
         boolean weekly=screen==5,monthly=screen==6;
-        String target=weekly?"نقل إلى الزيارات الشهرية":"نقل إلى زيارات الأسبوع";
+        
         String period=monthly?"الشهري":weekly?"الأسبوعي":"اليومي";
         String amount=String.format(Locale.US,"%,d",reportIncome(todayReport));
         TextView income=text("إجمالي الدخل "+period+" = \u2066"+amount+"\u2069 ريال",18,0xff4036aa);
@@ -1546,29 +1547,16 @@ public class MainActivity extends Activity {
         income.setGravity(Gravity.CENTER);
         income.setMaxLines(1);
         income.setAutoSizeTextTypeUniformWithConfiguration(11,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        int bottom=todayReport.isEmpty()?10:82;
+        int bottom=weekly||monthly&&!todayReport.isEmpty()?82:10;
         FrameLayout.LayoutParams summary=new FrameLayout.LayoutParams(-1,dp(44),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         summary.setMargins(dp(12),0,dp(12),dp(bottom));root.addView(income,summary);
         ((FrameLayout.LayoutParams)scroll.getLayoutParams()).bottomMargin=dp(bottom+48);
-        if(todayReport.isEmpty())return;
+        if(bottom==10)return;
         LinearLayout bar=line();bar.setBackground(frost(22));bar.setPadding(dp(8),dp(8),dp(8),dp(8));
-        Button transfer=action(target,0xff493cc0,WHITE,v->{
-            if(!readyReport())return;
-            List<JSONObject> selected=todayReport;
-            int excluded=0;
-            for(JSONObject item:selected)if(weekly?!belongs(item,2,reportClock()):removedFrom(item,1))excluded++;
-            new android.app.AlertDialog.Builder(this).setTitle(target+"؟")
-                .setMessage("عدد الزيارات التي ستُنقل "+(selected.size()-excluded)+" مع الاحتفاظ بتاريخ التنفيذ."+(excluded==0?"":"\nستبقى هنا "+excluded+" زيارة محذوفة من الوجهة أو خارج الفترة."))
-                .setNegativeButton("رجوع",null).setPositiveButton("نقل",(d,i)->transferReport(selected,weekly)).show();
-        });
-        transfer.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
-        transfer.setMaxLines(1);
-        if(!monthly){bar.addView(transfer,new LinearLayout.LayoutParams(0,-1,2));bar.addView(new View(this),dp(8),1);}
-        bar.addView(action("PDF",0xffe6e0ff,0xff46279d,v->{
-            if(!readyReport())return;
-            if(monthly)previewReport(reportDay,todayReport,true,true);
-            else saveReport(todayReport,reportDay,weekly,false);
-        }),new LinearLayout.LayoutParams(0,-1,1));
+        if(weekly)bar.addView(action("نقل إلى الزيارات الشهرية",0xff493cc0,WHITE,v->chooseTransferWeek()),-1,-1);
+        else bar.addView(action("PDF",0xffe6e0ff,0xff46279d,v->{
+            if(readyReport())previewReport(reportDay,todayReport,true,true);
+        }),-1,-1);
         FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-1,dp(66),Gravity.BOTTOM);
         p.setMargins(dp(12),0,dp(12),dp(10));root.addView(bar,p);
     }
@@ -1577,40 +1565,65 @@ public class MainActivity extends Activity {
         if(todayReport==null||todayReport.isEmpty()){message("لا توجد زيارات");return false;}
         return true;
     }
-    static void moveCompleted(JSONObject item,long now,boolean weekly)throws JSONException{
-        item.put("completedAt",completed(item)).put("sentToWeek",true);
-        if(weekly)item.put("sentToMonth",java.time.Instant.ofEpochMilli(now).atZone(RIYADH).toLocalDate().toEpochDay());
-        item
-            .put("modified",Math.max(now,item.optLong("modified")+1));
+    static boolean canTransfer(JSONObject item,java.time.ZonedDateTime now){
+        return belongs(item,2,now)&&!removedFrom(item,1)&&!item.has("sentToMonth")&&!belongs(item,0,now);
     }
-    void transferReport(List<JSONObject> selected,boolean weekly){
-        int origin=weekly?5:4;
-        if(screen!=origin||editingToday!=null||selected!=todayReport){message("راجع الزيارات ثم أعد المحاولة");return;}
+    void chooseTransferWeek(){
+        java.time.ZonedDateTime now=reportClock();
+        java.time.LocalDate month=now.toLocalDate();
+        List<JSONObject> available=new ArrayList<>();
+        try{
+            JSONArray all=rows();
+            for(int i=0;i<all.length();i++){
+                JSONObject item=all.getJSONObject(i);
+                if(canTransfer(item,now))available.add(item);
+            }
+        }catch(JSONException e){message("تعذّر قراءة الزيارات");return;}
+        if(available.isEmpty()){message("لا توجد أسابيع متاحة للنقل");return;}
+        Map<java.time.LocalDate,List<JSONObject>> groups=monthGroups(available);
+        List<java.time.LocalDate> starts=new ArrayList<>(groups.keySet());
+        String[] options=new String[starts.size()];
+        java.time.format.DateTimeFormatter fmt=java.time.format.DateTimeFormatter.ofPattern("dd-MM",Locale.US);
+        for(int i=0;i<starts.size();i++){
+            java.time.LocalDate start=starts.get(i);
+            java.time.LocalDate[] span=monthRange(start,month);
+            options[i]="الأسبوع "+weekOrdinal(start,month)+"   "+span[0].format(fmt)+" إلى "+span[1].format(fmt)+"   ("+groups.get(start).size()+")";
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("اختر الأسبوع").setItems(options,(dialog,index)->{
+            java.time.LocalDate start=starts.get(index);
+            long number=1+(start.toEpochDay()-sunday(month.withDayOfMonth(1)).toEpochDay())/7;
+            new android.app.AlertDialog.Builder(this).setMessage("هل تريد نقل الأسبوع رقم "+number+"؟")
+                .setNegativeButton("لا",null).setPositiveButton("نعم",(d,i)->transferWeek(start,month,groups.get(start))).show();
+        }).show();
+    }
+    void transferWeek(java.time.LocalDate start,java.time.LocalDate month,List<JSONObject> selected){
+        if(screen!=5)return;
         synchronized(DATA){
             try{
                 JSONArray all=rows();
                 java.time.ZonedDateTime now=reportClock();
+                if(!java.time.YearMonth.from(now).equals(java.time.YearMonth.from(month))){show(5);return;}
                 Map<String,Long> expected=new HashMap<>();
                 for(JSONObject row:selected)expected.put(visitKey(row),row.optLong("modified"));
-                int moved=0,skipped=0;
+                List<JSONObject> matches=new ArrayList<>();
                 for(int i=0;i<all.length();i++){
                     JSONObject item=all.getJSONObject(i);
-                    if(!belongs(item,weekly?1:0,now))continue;
+                    if(!canTransfer(item,now)||!start.equals(sunday(scheduledDay(completed(item)))))continue;
                     Long version=expected.remove(visitKey(item));
-                    if(version==null||version!=item.optLong("modified")){show(origin);message("تغيرت القائمة، راجعها قبل النقل");return;}
-                    if(weekly?!belongs(item,2,now):removedFrom(item,1)){skipped++;continue;}
-                    moveCompleted(item,System.currentTimeMillis(),weekly);moved++;
+                    if(version==null||version!=item.optLong("modified")){show(5);message("تغيرت القائمة، راجعها قبل النقل");return;}
+                    matches.add(item);
                 }
-                if(moved+skipped!=selected.size()){show(origin);message("تغيرت القائمة، أعد المحاولة");return;}
-                if(moved==0){message("لا توجد زيارات متاحة للنقل لهذه الفترة");return;}
-                if(persist(all)){show(origin+1);message(skipped>0?"تم نقل "+moved+" وبقيت "+skipped+" في السجل الأصلي":weekly?"تم نقل الزيارات إلى الشهر":"تم نقل الزيارات إلى الأسبوع");}
+                if(matches.isEmpty()||matches.size()!=selected.size()){show(5);message("تغيرت القائمة، أعد المحاولة");return;}
+                for(JSONObject item:matches)item.put("completedAt",completed(item)).put("sentToWeek",true)
+                    .put("sentToMonth",now.toLocalDate().toEpochDay()).put("modified",Math.max(System.currentTimeMillis(),item.optLong("modified")+1));
+                if(persist(all)){show(6);message("تم نقل الأسبوع");}
                 else message("تعذّر حفظ النقل");
             }catch(JSONException e){message("تعذّر نقل الزيارات");}
         }
     }
     void exportResult(Uri uri){
         List<JSONObject> entries=pendingReport;java.time.LocalDate day=pendingDay;
-        boolean weekly=pendingWeekly,monthly=pendingMonthly;pendingReport=null;pendingDay=null;
+        pendingReport=null;pendingDay=null;
         if(uri==null)return;
         if(entries==null||day==null){message("أعد اختيار PDF لحفظ التقرير");return;}
         BACKUP.execute(()->{
@@ -1618,7 +1631,7 @@ public class MainActivity extends Activity {
                 android.graphics.pdf.PdfDocument pdf=new android.graphics.pdf.PdfDocument();
                 try(OutputStream out=getContentResolver().openOutputStream(uri,"w")){
                     if(out==null)throw new IOException();
-                    if(monthly)summaryPdf(pdf,entries,true);else if(weekly)groupReport(pdf,entries,false);else drawReport(pdf,entries,day);
+                    summaryPdf(pdf,entries,true);
                     pdf.writeTo(out);
                 }finally{pdf.close();}
                 runOnUiThread(()->message("تم حفظ ملف PDF"));
@@ -1660,10 +1673,10 @@ public class MainActivity extends Activity {
             String[] names={"عدد الزيارات المنفذة","التاريخ","اليوم","الرقم"};
             for(int j=0;j<4;j++)reportText(c,pen,names[j],(x[j]+x[j+1])/2f,169+step/2,x[j+1]-x[j]-8,Math.min(15f,size));
             int index=0;
-            java.time.format.DateTimeFormatter fmt=java.time.format.DateTimeFormatter.ofPattern("d-M-uuuu",Locale.US);
+            java.time.format.DateTimeFormatter fmt=java.time.format.DateTimeFormatter.ofPattern(fullMonth?"d-M-uuuu":"dd-MM-uuuu",Locale.US);
             for(Map.Entry<java.time.LocalDate,Integer> entry:days.entrySet()){
                 java.time.LocalDate d=entry.getKey();int count=entry.getValue();index++;
-                String[] values={count+(count>=3&&count<=10?" زيارات":" زيارة"),d.format(fmt),weekNames[d.getDayOfWeek().getValue()-1],String.valueOf(index)};
+                String[] values={fullMonth?count+(count>=3&&count<=10?" زيارات":" زيارة"):String.valueOf(count),d.format(fmt),weekNames[d.getDayOfWeek().getValue()-1],String.valueOf(index)};
                 for(int j=0;j<4;j++)reportText(c,pen,values[j],(x[j]+x[j+1])/2f,169+(index+.5f)*step,x[j+1]-x[j]-8,size);
             }
             float footer=169+(index+1)*step;
@@ -1678,52 +1691,8 @@ public class MainActivity extends Activity {
             for(int i=0;i<=index+1;i++)c.drawLine(22,169+i*step,573,169+i*step,pen);
         }finally{pdf.finishPage(page);}
     }
-    void groupReport(android.graphics.pdf.PdfDocument pdf,List<JSONObject> entries,boolean monthly){
-        int offset=0,total=0;
-        Map<java.time.LocalDate,List<JSONObject>> days=weekGroups(entries);
-        for(List<JSONObject> list:days.values())total+=(list.size()+11)/12;
-        for(Map.Entry<java.time.LocalDate,List<JSONObject>> entry:days.entrySet()){
-            reportPages(pdf,entry.getValue(),entry.getKey(),offset,total,entries.size(),monthly);
-            offset+=(entry.getValue().size()+11)/12;
-        }
-    }
-    void drawReport(android.graphics.pdf.PdfDocument pdf,List<JSONObject> rows,java.time.LocalDate day){
-        reportPages(pdf,rows,day,0,(rows.size()+11)/12,0,false);
-    }
-    void reportPages(android.graphics.pdf.PdfDocument pdf,List<JSONObject> rows,java.time.LocalDate day,int base,int totalPages,int weekCount,boolean monthly){
-        int perPage=12,pages=(rows.size()+perPage-1)/perPage;
-        String date=weekNames[day.getDayOfWeek().getValue()-1]+"  "+day.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US));
-        int[] x={28,170,346,496,762,814};
-        String[] header={"رقم الزيارة","الجوال","المدينة","الاسم","#"};
-        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);p.setTextAlign(Paint.Align.CENTER);p.setStrokeWidth(.8f);
-        for(int n=0;n<pages;n++){
-            android.graphics.pdf.PdfDocument.Page page=pdf.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(842,595,base+n+1).create());
-            try{
-                Canvas c=page.getCanvas();c.drawColor(Color.WHITE);p.setTypeface(Typeface.DEFAULT_BOLD);
-                reportText(c,p,weekCount==0?"زيارات اليوم":(monthly?"زيارات الشهر  ·  ":"زيارات الأسبوع  ·  ")+weekCount+" زيارة",421,37,740,27);
-                for(int y:new int[]{62,65,103,106})c.drawLine(28,y,814,y,p);
-                reportText(c,p,date,705,84,210,17);
-                reportText(c,p,"الزيارات المنفذة  "+rows.size(),132,84,205,17);
-                p.setColor(0xffe7e7e7);c.drawRect(28,123,814,155,p);
-                int count=Math.min(perPage,rows.size()-n*perPage);
-                for(int k=0;k<=count;k++){
-                    String[] cells=header;
-                    if(k>0){
-                        int offset=n*perPage+k-1;
-                        JSONObject r=rows.get(offset);
-                        cells=new String[]{r.optString("num"),displayPhone(r.optString("phone")),r.optString("city"),r.optString("person"),String.valueOf(offset+1)};
-                    }
-                    p.setTypeface(k==0?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
-                    for(int j=0;j<5;j++)reportText(c,p,cells[j],(x[j]+x[j+1])/2f,139+k*32,x[j+1]-x[j]-10,k==0?15:14);
-                }
-                for(int pos:x)c.drawLine(pos,123,pos,155+32*count,p);
-                for(int j=0;j<=count+1;j++)c.drawLine(28,123+j*32,814,123+j*32,p);
-                reportText(c,p,(base+n+1)+" / "+totalPages,421,568,210,12);
-            }finally{pdf.finishPage(page);}
-        }
-    }
     @Override public Object onRetainNonConfigurationInstance(){
-        return new Object[]{profile,pendingReport,pendingDay,pendingWeekly,pendingMonthly,chosenDay,chosenOn};
+        return new Object[]{profile,pendingReport,pendingDay,chosenDay,chosenOn};
     }
     Button editingToday;
     static JSONObject todayUpdate(JSONObject row,String[] fields,long now)throws JSONException{
@@ -2989,7 +2958,8 @@ public class MainActivity extends Activity {
             if(screen==7)refreshLocks();
             java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
             if(screen>=3&&screen<=6&&editingToday==null)show(screen);
-            java.time.ZonedDateTime boundary=now.toLocalDate().atTime(23,59).atZone(RIYADH);
+            java.time.ZonedDateTime boundary=now.toLocalDate().atTime(23,58).atZone(RIYADH);
+            if(!now.isBefore(boundary))boundary=now.toLocalDate().atTime(23,59).atZone(RIYADH);
             if(!now.isBefore(boundary))boundary=now.toLocalDate().atTime(23,59,59).atZone(RIYADH);
             if(!now.isBefore(boundary))boundary=now.toLocalDate().plusDays(1).atStartOfDay(RIYADH);
             long delay=java.time.Duration.between(now,boundary).toMillis();
