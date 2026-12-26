@@ -1694,7 +1694,6 @@ public class MainActivity extends Activity {
         return day.format(java.time.format.DateTimeFormatter.ofPattern("MMMM",new Locale("ar")))+" "+day.getYear();
     }
     void archiveTable(){
-        add(text("زيارات الشهور السابقة",19,INK),44,16);
         LinearLayout grid=column();grid.setBackground(frost(18));grid.setClipToOutline(true);
         LinearLayout head=line();head.setBackgroundColor(0xffdfd9ff);
         head.addView(text("اسم الشهر",15,0xff47288c),new LinearLayout.LayoutParams(0,-1,2));
