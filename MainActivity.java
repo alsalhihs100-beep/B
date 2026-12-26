@@ -1505,27 +1505,56 @@ public class MainActivity extends Activity {
         LinearLayout box=column();box.setPadding(dp(8),dp(8),dp(8),dp(8));
         box.setBackground(frost(18));
         TextView label=text("جارٍ إعداد PDF",15,INK);box.addView(label,-1,dp(40));
-        ScrollView scroll=new ScrollView(this);
-        HorizontalScrollView horizontal=new HorizontalScrollView(this);
-        ImageView image=new ImageView(this);image.setAdjustViewBounds(true);
-        horizontal.addView(image,-2,-2);scroll.addView(horizontal,-1,-2);
-        box.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        class PdfView extends ImageView {
+            final android.graphics.Matrix transform=new android.graphics.Matrix();
+            float scale=1,x,y,lastX,lastY,span;
+            PdfView(){super(MainActivity.this);setScaleType(ScaleType.MATRIX);}
+            void updateMatrix(){
+                if(getDrawable()==null||getWidth()==0)return;
+                float w=getWidth()*scale;
+                float factor=w/getDrawable().getIntrinsicWidth(),h=factor*getDrawable().getIntrinsicHeight();
+                x=Math.min(0,Math.max(getWidth()-w,x));
+                y=h<=getHeight()?(getHeight()-h)/2f:Math.min(0,Math.max(getHeight()-h,y));
+                transform.setScale(factor,factor);transform.postTranslate(x,y);setImageMatrix(transform);
+            }
+            void showPage(Bitmap bitmap){
+                setImageBitmap(bitmap);scale=1;x=y=span=0;updateMatrix();
+            }
+            @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
+                super.onSizeChanged(w,h,oldW,oldH);updateMatrix();
+            }
+            @Override public boolean onTouchEvent(MotionEvent e){
+                int action=e.getActionMasked();
+                if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_UP){span=0;return true;}
+                int skip=action==MotionEvent.ACTION_POINTER_UP?e.getActionIndex():-1;
+                int first=skip==0?1:0,second=first+1;
+                if(second==skip)second++;
+                float fx=e.getX(first),fy=e.getY(first),dist=0;
+                if(second<e.getPointerCount()){
+                    float dx=e.getX(second)-fx,dy=e.getY(second)-fy;
+                    fx+=dx/2;fy+=dy/2;dist=(float)Math.hypot(dx,dy);
+                }
+                if(action==MotionEvent.ACTION_MOVE&&getDrawable()!=null){
+                    float next=span>dp(8)&&dist>dp(8)?Math.max(1f,Math.min(5f,scale*dist/span)):scale;
+                    x=fx-(lastX-x)*next/scale;y=fy-(lastY-y)*next/scale;
+                    scale=next;updateMatrix();
+                }
+                lastX=fx;lastY=fy;span=dist;return true;
+            }
+        }
+        PdfView image=new PdfView();
+        box.addView(image,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout bar=line();
-        android.graphics.pdf.PdfRenderer[] reader={null};int[] page={0};boolean[] zoom={true};
+        android.graphics.pdf.PdfRenderer[] reader={null};int[] page={0};
         Button prev=action("السابق",0xffe9e3ff,INK,null),next=action("التالي",0xffe9e3ff,INK,null);
         Runnable render=()->{
             if(reader[0]==null)return;
             try(android.graphics.pdf.PdfRenderer.Page sheet=reader[0].openPage(page[0])){
-                int w=Math.max(240,horizontal.getWidth());
-                if(zoom[0])w=Math.round(w*1.35f);
-                final int width=w;
-                int pixels=Math.min(2200,Math.max(1200,w));
+                int pixels=Math.min(2200,Math.max(1600,image.getWidth()*2));
                 Bitmap bitmap=Bitmap.createBitmap(pixels,pixels*sheet.getHeight()/sheet.getWidth(),Bitmap.Config.ARGB_8888);
                 bitmap.eraseColor(WHITE);sheet.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                image.setImageBitmap(bitmap);
-                image.setLayoutParams(new FrameLayout.LayoutParams(w,w*sheet.getHeight()/sheet.getWidth()));
-                horizontal.post(()->horizontal.scrollTo(width,0));scroll.scrollTo(0,0);
-                label.setText("PDF   "+(page[0]+1)+" / "+reader[0].getPageCount()+"   ·   اضغط للتكبير أو التصغير");
+                image.showPage(bitmap);
+                label.setText("PDF   "+(page[0]+1)+" / "+reader[0].getPageCount()+"   ·   قرّب أو باعد بين إصبعين");
                 if(archive&&reader[0].getPageCount()==1){prev.setVisibility(View.GONE);next.setVisibility(View.GONE);}
                 prev.setEnabled(page[0]>0);next.setEnabled(page[0]+1<reader[0].getPageCount());
                 prev.setAlpha(prev.isEnabled()?1f:.4f);next.setAlpha(next.isEnabled()?1f:.4f);
@@ -1534,7 +1563,7 @@ public class MainActivity extends Activity {
         prev.setEnabled(false);next.setEnabled(false);
         prev.setOnClickListener(v->{page[0]--;render.run();});
         next.setOnClickListener(v->{page[0]++;render.run();});
-        image.setOnClickListener(v->{zoom[0]=!zoom[0];render.run();});
+
         for(Button b:new Button[]{prev,next,action("إغلاق",0xff493cc0,WHITE,v->dialog.dismiss())}){
             b.setTextSize(14);bar.addView(b,new LinearLayout.LayoutParams(0,dp(48),1));
         }
@@ -1558,7 +1587,7 @@ public class MainActivity extends Activity {
                 try{result=new android.graphics.pdf.PdfRenderer(fd);}catch(Exception ex){fd.close();throw ex;}
                 runOnUiThread(()->{
                     if(!dialog.isShowing()||isDestroyed()||screen!=(monthly?6:5)){result.close();return;}
-                    reader[0]=result;horizontal.post(render);
+                    reader[0]=result;image.post(render);
                 });
             }catch(Exception error){runOnUiThread(()->{if(dialog.isShowing()){dialog.dismiss();message("تعذّر عرض التقرير");}});}
             finally{if(file!=null)file.delete();}
