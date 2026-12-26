@@ -721,10 +721,8 @@ public class MainActivity extends Activity {
         footer.setPadding(0,dp(8),0,0);
         final String owner=profile;
         Button empty=action("حذف",0xffffe5ee,0xffa30d39,v->{
-            new android.app.AlertDialog.Builder(this)
-                .setMessage("سوف يتم حذف سلة المحذوفات كلها؟")
-                .setPositiveButton("نعم",(d,w)->clearTrash(dialog,items,owner))
-                .setNegativeButton("لا",null).show();
+            askVisit("سوف يتم حذف سلة المحذوفات كلها؟","عدد السجلات "+items.size()+"\nلا يمكن التراجع عن الحذف.","نعم","لا",ROSE,()->clearTrash(dialog,items,owner));
+
         });
         empty.setEnabled(!items.isEmpty());empty.setAlpha(items.isEmpty()?.42f:1f);
         Button close=action("إغلاق",0xff493cc0,WHITE,v->dialog.dismiss());
@@ -1400,7 +1398,7 @@ public class MainActivity extends Activity {
             Button view=action("عرض",0xffe9e3ff,0xff542bad,v->previewReport(day,monthly?visits:rows,monthly,false));
             view.setContentDescription(monthly?"عرض PDF "+values[1]:"عرض ملخص الأسبوع");
             Button remove=action("حذف",0xffffe5f0,0xffac184d,v->{
-                confirmDelete(()->deleteWeekDay(day,visits,monthly));
+                askVisit(monthly?"حذف زيارات الأسبوع؟":"حذف زيارات اليوم؟",values[1]+"\nعدد الزيارات "+visits.size(),"حذف","رجوع",ROSE,()->deleteWeekDay(day,visits,monthly));
             });
             remove.setContentDescription("حذف زيارات "+values[1]);
             LinearLayout actions=line();actions.setPadding(dp(2),0,dp(2),0);
@@ -1642,12 +1640,126 @@ public class MainActivity extends Activity {
         }
         return total;
     }
-    void confirmDelete(Runnable onYes){
-        new android.app.AlertDialog.Builder(this)
-            .setMessage("هل تريد الحذف؟")
-            .setPositiveButton("نعم",(dialog,which)->onYes.run())
-            .setNegativeButton("لا",null).show();
+    static final int PLUM=0xff5140c6,ROSE=0xffb41c47,SEA=0xff00765f;
+    android.app.Dialog modal(LinearLayout card,int width){
+        android.app.Dialog d=new android.app.Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        card.setBackground(panel(0xfffcfcff,26));
+        card.setPadding(dp(14),dp(16),dp(14),dp(14));
+        ScrollView scroll=new ScrollView(this);scroll.addView(card,-1,-2);
+        d.setContentView(scroll);d.setCanceledOnTouchOutside(true);
+        Window w=d.getWindow();w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        w.setDimAmount(.36f);
+        d.setOnShowListener(v->w.setLayout(Math.min(dp(width),getResources().getDisplayMetrics().widthPixels-dp(28)),-2));
+        return d;
     }
+    Button modalKey(String name,int bg,int fg,View.OnClickListener listener){
+        Button b=action(name,bg,fg,listener);
+        b.setMinWidth(0);b.setMinimumWidth(0);b.setElevation(0);b.setBackground(panel(bg,15));
+        b.setPadding(dp(3),0,dp(3),0);b.setSingleLine(true);
+        b.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        return b;
+    }
+    void askVisit(String title,String detail,String yes,String no,int tone,Runnable apply){
+        LinearLayout card=column();android.app.Dialog d=modal(card,342);
+        TextView badge=text(tone==SEA?"✓":tone==ROSE?"!":"↗",25,tone);
+        badge.setBackground(panel(tone==SEA?0xffdff7ef:tone==ROSE?0xffffe8ef:0xffede9ff,24));
+        LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(dp(48),dp(48));bp.gravity=Gravity.CENTER_HORIZONTAL;card.addView(badge,bp);
+        TextView heading=text(title,18,INK);heading.setPadding(0,dp(10),0,dp(6));card.addView(heading,-1,-2);
+        if(!detail.isEmpty()){
+            TextView info=text(detail,15,SLATE);info.setTypeface(Typeface.DEFAULT);
+            info.setTextDirection(View.TEXT_DIRECTION_RTL);info.setPadding(dp(5),0,dp(5),dp(4));card.addView(info,-1,-2);
+        }
+        LinearLayout keys=line();keys.setPadding(0,dp(14),0,0);card.addView(keys,-1,-2);
+        keys.addView(modalKey(yes,tone,WHITE,v->{d.dismiss();apply.run();}),new LinearLayout.LayoutParams(0,dp(48),1));
+        keys.addView(new View(this),dp(10),1);
+        keys.addView(modalKey(no,0xffeeeff8,INK,v->d.dismiss()),new LinearLayout.LayoutParams(0,dp(48),1));
+        d.show();
+    }
+    static int sundayOffset(java.time.LocalDate first){return first.getDayOfWeek().getValue()%7;}
+    void calendarSheet(java.time.LocalDate initial,boolean scheduling,java.util.function.Consumer<java.time.LocalDate> callback){
+        LinearLayout card=column();android.app.Dialog d=modal(card,380);
+        java.time.LocalDate today=java.time.LocalDate.now(RIYADH);
+        java.time.LocalDate[] selected={initial},month={initial.withDayOfMonth(1)};
+        java.time.format.DateTimeFormatter full=java.time.format.DateTimeFormatter.ofPattern("EEEE، d MMMM uuuu",new Locale("ar"));
+        java.time.format.DateTimeFormatter shortMonth=java.time.format.DateTimeFormatter.ofPattern("MMMM uuuu",new Locale("ar"));
+        TextView chosen=gridText("",17,PLUM,false);chosen.setBackground(panel(0xffeeebff,15));
+        card.addView(chosen,-1,dp(46));
+        LinearLayout nav=line();card.addView(nav,-1,dp(58));
+        TextView earlier=text("›",26,INK),later=text("‹",26,INK),caption=gridText("",17,INK,false);
+        for(TextView arrow:new TextView[]{earlier,later}){
+            arrow.setTextDirection(View.TEXT_DIRECTION_LTR);arrow.setBackground(panel(0xfff0f1fa,14));
+        }
+        nav.addView(earlier,dp(44),dp(44));nav.addView(caption,new LinearLayout.LayoutParams(0,-1,1));nav.addView(later,dp(44),dp(44));
+        LinearLayout grid=column();card.addView(grid,-1,-2);
+        LinearLayout bottom=line();bottom.setPadding(0,dp(12),0,0);card.addView(bottom,-1,-2);
+        Button save=modalKey(scheduling?"تأكيد الموعد":"حفظ",PLUM,WHITE,v->{d.dismiss();callback.accept(selected[0]);});
+        Button reset=modalKey(scheduling?"اليوم":"تلقائي",0xffeeeaff,PLUM,null);
+        Button back=modalKey("إلغاء",0xfff0f1f7,INK,v->d.dismiss());
+        for(Button key:new Button[]{save,reset,back}){
+            if(key!=save)bottom.addView(new View(this),dp(6),1);
+            bottom.addView(key,new LinearLayout.LayoutParams(0,dp(48),key==save?1.32f:1));
+        }
+        class CalendarGrid{
+            boolean months;
+            void move(int step){
+                java.time.LocalDate target=month[0].plusMonths(months?12*step:step);
+                if(target.getYear()>=1970&&target.getYear()<=9999){month[0]=target;draw();}
+            }
+            void draw(){
+                grid.removeAllViews();
+                chosen.setText(selected[0].format(full));
+                caption.setText((months?String.valueOf(month[0].getYear()):month[0].format(shortMonth))+"  ▾");
+                earlier.setContentDescription(months?"السنة السابقة":"الشهر السابق");
+                later.setContentDescription(months?"السنة التالية":"الشهر التالي");
+                caption.setContentDescription(months?"عرض الأيام":"اختيار الشهر والسنة");
+                if(months){
+                    for(int r=0;r<4;r++){
+                        LinearLayout row=line();grid.addView(row,-1,dp(56));
+                        for(int j=1;j<=3;j++){
+                            java.time.LocalDate target=month[0].withMonth(3*r+j);
+                            TextView m=gridText(target.getMonth().getDisplayName(java.time.format.TextStyle.FULL,new Locale("ar")),14,PLUM,false);
+                            m.setBackground(panel(0xffedeaff,13));
+                            m.setOnClickListener(v->{month[0]=target;months=false;draw();});
+                            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);p.setMargins(dp(2),0,dp(2),0);row.addView(m,p);
+                        }
+                    }
+                    return;
+                }
+                LinearLayout days=line();grid.addView(days,-1,dp(30));
+                for(String name:new String[]{"أحد","اثنين","ثلاثاء","أربعاء","خميس","جمعة","سبت"})
+                    days.addView(gridText(name,12,SLATE,false),new LinearLayout.LayoutParams(0,-1,1));
+                int offset=sundayOffset(month[0]),n=month[0].lengthOfMonth();
+                LinearLayout row=null;
+                for(int pos=0;pos<((n+offset+6)/7)*7;pos++){
+                    if(pos%7==0){row=line();grid.addView(row,-1,dp(44));}
+                    int day=pos-offset+1;
+                    LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
+                    if(day<1||day>n){row.addView(new View(MainActivity.this),lp);continue;}
+                    java.time.LocalDate value=month[0].withDayOfMonth(day);
+                    boolean active=value.equals(selected[0]),now=value.equals(today);
+                    TextView cell=gridText(String.valueOf(day),16,active?WHITE:now?SEA:INK,false);
+                    if(active||now){
+                        GradientDrawable bg=panel(active?PLUM:0xffe8faf4,14);
+                        if(now)bg.setStroke(dp(2),active?0xff50ceb0:SEA);
+                        cell.setBackground(new android.graphics.drawable.InsetDrawable(bg,dp(2)));
+                    }
+                    cell.setSelected(active);cell.setContentDescription(value.format(full)+(now?"، اليوم":""));
+                    cell.setOnClickListener(v->{selected[0]=value;draw();});row.addView(cell,lp);
+                }
+            }
+        }
+        CalendarGrid calendar=new CalendarGrid();
+        earlier.setOnClickListener(v->calendar.move(-1));later.setOnClickListener(v->calendar.move(1));
+        caption.setOnClickListener(v->{calendar.months=!calendar.months;calendar.draw();});
+        reset.setOnClickListener(v->{
+            if(!scheduling){d.dismiss();callback.accept(null);return;}
+            selected[0]=today;month[0]=today.withDayOfMonth(1);calendar.months=false;calendar.draw();
+        });
+        calendar.draw();d.show();
+    }
+
     void reportBar(FrameLayout root,ScrollView scroll){
         boolean weekly=screen==5,monthly=screen==6;
         int bottom=(weekly||monthly)&&!todayReport.isEmpty()?82:10;
@@ -1690,11 +1802,11 @@ public class MainActivity extends Activity {
         if(screen!=5||!readyReport())return;
         List<JSONObject> selected=todayReport;
         java.time.LocalDate month=reportDay;
-        new android.app.AlertDialog.Builder(this).setMessage("هل تريد أن تنقل البيانات؟")
-            .setNegativeButton("لا",null).setPositiveButton("نعم",(d,i)->{
-                if(screen!=5||selected!=todayReport){message("تغيّرت القائمة، راجعها قبل النقل");return;}
-                transferWeek(month,selected);
-            }).show();
+        askVisit("نقل الزيارات إلى الشهرية؟","عدد الزيارات "+selected.size(),"نقل","رجوع",PLUM,()->{
+            if(screen!=5||selected!=todayReport){message("تغيّرت القائمة، راجعها قبل النقل");return;}
+            transferWeek(month,selected);
+        });
+
     }
     static void moveIntoMonth(JSONObject item,java.time.ZonedDateTime now)throws JSONException{
         long stamp=completed(item);
@@ -1997,7 +2109,7 @@ public class MainActivity extends Activity {
             });
             remove.setOnClickListener(v->{
                 if(editingToday!=null&&editingToday!=edit){message("احفظ التعديل الحالي أولًا");return;}
-                confirmDelete(()->commitToday(item,null));
+                askVisit("حذف الزيارة؟",item.optString("person")+"\nستُنقل الزيارة إلى سلة المحذوفات.","حذف","رجوع",ROSE,()->commitToday(item,null));
             });
             grid.addView(row,-1,dp(64));
             View separator=new View(this);separator.setBackgroundColor(0xffdfdbfa);grid.addView(separator,-1,dp(1));
@@ -3111,20 +3223,24 @@ public class MainActivity extends Activity {
     void pickWeekday(){
         java.time.LocalDate day=headingDate();
         int start=day.getDayOfWeek().getValue()-1;
-        int[] selected={start};
-        new android.app.AlertDialog.Builder(this).setSingleChoiceItems(weekNames,start,(dialog,i)->selected[0]=i)
-            .setPositiveButton("حفظ",(dialog,i)->saveDay(selected[0]==start?day:java.time.LocalDate.now(RIYADH).with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.of(selected[0]+1)))))
-            .setNeutralButton("تلقائي",(dialog,i)->saveDay(null)).setNegativeButton("إلغاء",null).show();
+        LinearLayout card=column();android.app.Dialog dialog=modal(card,320);
+        card.addView(text("اختر اليوم",18,INK),-1,dp(40));
+        java.time.LocalDate today=java.time.LocalDate.now(RIYADH);
+        for(int n=0;n<7;n++){
+            int idx=(n+6)%7;
+            java.time.LocalDate value=idx==start?day:today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.of(idx+1)));
+            TextView option=gridText(weekNames[idx]+"   ·   "+displayDay(value),16,idx==start?PLUM:INK,false);
+            if(idx==start)option.setBackground(panel(0xffedeaff,14));
+            option.setOnClickListener(v->{dialog.dismiss();saveDay(value);});card.addView(option,-1,dp(48));
+        }
+        LinearLayout keys=line();card.addView(keys,-1,-2);
+        keys.addView(modalKey("تلقائي",PLUM,WHITE,v->{dialog.dismiss();saveDay(null);}),new LinearLayout.LayoutParams(0,dp(48),1));
+        keys.addView(new View(this),dp(8),1);
+        keys.addView(modalKey("إلغاء",0xffeff1f8,INK,v->dialog.dismiss()),new LinearLayout.LayoutParams(0,dp(48),1));
+        dialog.show();
     }
-    void pickDate(){
-        java.time.LocalDate day=headingDate();
-        android.app.DatePickerDialog picker=new android.app.DatePickerDialog(this,(v,y,m,d)->saveDay(java.time.LocalDate.of(y,m+1,d)),
-            day.getYear(),day.getMonthValue()-1,day.getDayOfMonth());
-        picker.setButton(android.content.DialogInterface.BUTTON_POSITIVE,"حفظ",picker);
-        picker.setButton(android.content.DialogInterface.BUTTON_NEGATIVE,"إلغاء",picker);
-        picker.setButton(android.content.DialogInterface.BUTTON_NEUTRAL,"تلقائي",(dialog,i)->saveDay(null));
-        picker.show();
-    }
+    void pickDate(){calendarSheet(headingDate(),false,this::saveDay);}
+
     void dayHeading(int count){
         LinearLayout hero=line();
         weekdayView=text("",17,INK);dateView=text("",17,INK);
@@ -3243,47 +3359,8 @@ public class MainActivity extends Activity {
         return dialog;
     }
     void schedulePicker(java.util.function.LongConsumer save){
-        java.time.LocalDate[] selected={java.time.LocalDate.now(RIYADH)};
-        java.time.format.DateTimeFormatter fmt=java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US);
-        android.app.Dialog dialog=new android.app.Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout bar=line();
-        bar.setPadding(dp(6),dp(6),dp(6),dp(6));
-        bar.setBackground(panel(0xfff8faff,22));
-        TextView date=text("",16,INK);
-        date.setTextDirection(View.TEXT_DIRECTION_RTL);
-        date.setMaxLines(1);
-        date.setAutoSizeTextTypeUniformWithConfiguration(9,16,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
-        Runnable refresh=()->{
-            java.time.LocalDate day=selected[0];
-            String label=weekNames[day.getDayOfWeek().getValue()-1]+"  \u2066"+day.format(fmt)+"\u2069";
-            date.setText(label+"  ▾");date.setContentDescription("تغيير التاريخ "+label);
-        };
-        refresh.run();
-        date.setOnClickListener(v->{
-            java.time.LocalDate d=selected[0];
-            android.app.DatePickerDialog picker=new android.app.DatePickerDialog(this,(view,y,m,n)->{
-                selected[0]=java.time.LocalDate.of(y,m+1,n);refresh.run();
-            },d.getYear(),d.getMonthValue()-1,d.getDayOfMonth());
-            picker.getDatePicker().setMinDate(0L);
-            picker.setButton(android.content.DialogInterface.BUTTON_POSITIVE,"اختيار",picker);
-            picker.setButton(android.content.DialogInterface.BUTTON_NEGATIVE,"رجوع",picker);
-            picker.show();
-        });
-        bar.addView(date,new LinearLayout.LayoutParams(0,dp(48),1));
-        Button ok=action("✓",0xff5141cc,WHITE,v->{
-            long stamp=noon(selected[0]);
-            if(stamp<=0){message("اختر تاريخًا من عام 1970 أو بعده");return;}
-            dialog.dismiss();save.accept(stamp);
-        });
-        ok.setContentDescription("حفظ الموعد");ok.setTooltipText("حفظ الموعد");
-        bar.addView(ok,dp(48),dp(48));
-        dialog.setContentView(bar);
-        Window window=dialog.getWindow();
-        window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        window.setDimAmount(.28f);
-        dialog.setCanceledOnTouchOutside(true);dialog.show();
-        window.setLayout(Math.min(dp(268),getResources().getDisplayMetrics().widthPixels-dp(24)),-2);
+        calendarSheet(java.time.LocalDate.now(RIYADH),true,day->save.accept(noon(day)));
+
     }
     void scheduledBanner(java.time.LocalDate day){
         LinearLayout bar=line();
@@ -3294,9 +3371,8 @@ public class MainActivity extends Activity {
         bar.addView(name,new LinearLayout.LayoutParams(0,-1,1));bar.addView(date,-2,dp(48));
         View.OnLongClickListener edit=v->{
             if(reading||locked(noon(day),java.time.ZonedDateTime.now(RIYADH)))return true;
-            schedulePicker(target->new android.app.AlertDialog.Builder(this)
-                .setTitle("نقل جميع زيارات هذا اليوم؟").setMessage(displayDay(scheduledDay(target)))
-                .setPositiveButton("نقل",(dlg,i)->moveGroup(day,target)).setNegativeButton("رجوع",null).show());
+            schedulePicker(target->askVisit("نقل جميع زيارات هذا اليوم؟","الموعد الجديد  "+displayDay(scheduledDay(target)),"نقل","رجوع",PLUM,()->moveGroup(day,target)));
+
             return true;
         };
         for(TextView v:new TextView[]{name,date}){v.setOnLongClickListener(edit);guard(v,noon(day));}
@@ -3997,48 +4073,10 @@ public class MainActivity extends Activity {
         String detail=(r.optString("person")+"  "+r.optString("city")+"  "+r.optString("num")).trim();
         boolean cancel=index==2;
         if(!cancel&&locked(executionDay(r),java.time.ZonedDateTime.now(RIYADH)))return;
-        int tint=cancel?0xffb1224a:0xff007961;
-        LinearLayout card=column();
-        android.app.Dialog dialog=new android.app.Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        card.setPadding(dp(14),dp(12),dp(14),dp(8));
-        GradientDrawable surface=panel(0xfaffffff,20);
-        surface.setStroke(dp(1),WHITE);card.setBackground(surface);
-        TextView question=text(cancel?"تأكيد إلغاء الزيارة؟":"تأكيد تنفيذ الزيارة؟",15,tint);
-        card.addView(question,-1,-2);
-        if(!detail.isEmpty()){
-            TextView who=text(detail,13,SLATE);
-            who.setPadding(0,dp(3),0,0);
-            card.addView(who,-1,-2);
-        }
-        LinearLayout buttons=line();
-        buttons.setGravity(Gravity.CENTER);
-        buttons.setPadding(0,dp(5),0,0);
-        for(int i=0;i<2;i++){
-            boolean yes=i==0;
-            Button button=action(yes?"نعم":"لا",yes?tint:0xffedf0fa,yes?WHITE:INK,v->{
-                dialog.dismiss();
-                if(yes)changeVisit(r,cancel?null:"منفّذة",0);
-            });
-            button.setTextSize(14);button.setMinWidth(dp(68));button.setMinimumWidth(dp(68));
-            button.setPadding(dp(14),dp(7),dp(14),dp(7));
-            button.setBackground(new android.graphics.drawable.InsetDrawable(
-                panel(yes?tint:0xffedf0fa,13),0,dp(5),0,dp(5)));
-            buttons.addView(button,-2,-2);
-            if(yes)buttons.addView(new View(this),dp(8),1);
-        }
-        card.addView(buttons,-1,-2);
-        int max=Math.min(dp(274),getResources().getDisplayMetrics().widthPixels-dp(32));
-        card.measure(View.MeasureSpec.makeMeasureSpec(max,View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
-        int width=Math.min(max,Math.max(dp(184),card.getMeasuredWidth()));
-        ScrollView wrap=new ScrollView(this);wrap.addView(card,-1,-2);
-        dialog.setContentView(wrap);
-        Window window=dialog.getWindow();
-        window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        window.setDimAmount(.28f);
-        dialog.setCanceledOnTouchOutside(true);
-        dialog.show();window.setLayout(width,-2);
+        askVisit(cancel?"إلغاء الزيارة؟":"تأكيد تنفيذ الزيارة؟",detail,
+            cancel?"إلغاء الزيارة":"تنفيذ","رجوع",cancel?ROSE:SEA,
+            ()->changeVisit(r,cancel?null:"منفّذة",0));
+
     }
     void visitButtons(LinearLayout box,JSONObject r,int[] widths){
         String[] titles={"تنفيذ","إعادة جدولة","إلغاء"};
