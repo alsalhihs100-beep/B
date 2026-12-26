@@ -2373,6 +2373,7 @@ public class MainActivity extends Activity {
         TextureView preview;
         FrameLayout stage,frame;
         TextView hint,summary;
+        static final String SCAN_HINT="الرجاء إظهار الاسم ورقم الزيارة ورقم الجوال معًا";
         Button pause;
         volatile boolean busy;
         volatile int generation;
@@ -2433,16 +2434,16 @@ public class MainActivity extends Activity {
             super.onCreate(b);getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
             root.setFitsSystemWindows(true);root.setBackgroundColor(NIGHT);
-            hint=new TextView(this);hint.setGravity(Gravity.CENTER);hint.setTextColor(WHITE);hint.setTextSize(16);
-            hint.setText("وجّه الكاميرا إلى الزيارة");
-            hint.setPadding(px(12),px(9),px(12),px(9));root.addView(hint,-1,-2);
+            hint=new TextView(this);hint.setGravity(Gravity.CENTER);hint.setTextColor(WHITE);hint.setTextSize(16);hint.setMaxLines(1);hint.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
+            hint.setText(SCAN_HINT);
+            hint.setPadding(px(12),px(9),px(12),px(9));root.addView(hint,-1,px(46));
             stage=new FrameLayout(this);stage.setBackgroundColor(Color.BLACK);
             root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
             frame=new FrameLayout(this);stage.addView(frame,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
             preview=new TextureView(this);frame.addView(preview);preview.setSurfaceTextureListener(this);
             frame.addView(new Guide());preview.setOnClickListener(v->focus());
             summary=new TextView(this);summary.setTextColor(0xff71f1d4);summary.setGravity(Gravity.CENTER);
-            summary.setTextSize(16);summary.setText("مسح تلقائي  ·  زيارة واحدة داخل الإطار");
+            summary.setTextSize(16);summary.setVisibility(View.INVISIBLE);
             root.addView(summary,-1,px(68));
             LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER);
             Button close=key("إنهاء",NIGHT,0xff71f1d4);close.setOnClickListener(v->finish());
@@ -2505,7 +2506,7 @@ public class MainActivity extends Activity {
                 for(;id<Camera.getNumberOfCameras();id++){
                     Camera.getCameraInfo(id,info);if(info.facing==Camera.CameraInfo.CAMERA_FACING_BACK)break;
                 }
-                cam=Camera.open(id);hint.setText("وجّه الكاميرا إلى الزيارة");
+                cam=Camera.open(id);hint.setText(SCAN_HINT);
                 int rotation=(info.orientation-getWindowManager().getDefaultDisplay().getRotation()*90+360)%360;
                 Camera.Parameters params=cam.getParameters();
                 Camera.Size size=previewSize(params.getSupportedPreviewSizes());
@@ -2624,7 +2625,7 @@ public class MainActivity extends Activity {
                 }
                 if(token!=generation)return;
                 String[] old=prior;prior=d;
-                if(d==null){status(token,"أظهر الاسم ورقم الزيارة والجوال معًا",null);return;}
+                if(d==null){status(token,SCAN_HINT,null);return;}
                 if(seen.contains(d[2])){status(token,"محفوظة · مرّر للتالية",null);return;}
                 if(!sameTabletVisit(old,d)){status(token,"ثبّت الزيارة "+d[2]+" للتحقق",null);return;}
                 if(!d[1].equals(old[1]))d[1]="";
@@ -2657,6 +2658,7 @@ public class MainActivity extends Activity {
             runOnUiThread(()->{
                 if(isDestroyed()||isFinishing())return;
                 if(d!=null){
+                    summary.setVisibility(View.VISIBLE);
                     summary.setText("✓  "+(++count)+"   ·   "+d[0]+"   ·   "+d[2]+"\n"+d[3]);
                     summary.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
                 }
@@ -4161,7 +4163,7 @@ public class MainActivity extends Activity {
     }
     void drawGrid(JSONArray saved,VisitScroll visitLines)throws JSONException{
         int width=getResources().getDisplayMetrics().widthPixels-2*dp(visitInset());
-        int pinned=Math.min(dp(204),Math.max(dp(122),Math.round(width*.40f)));
+        int pinned=Math.min(dp(254),Math.max(dp(145),Math.round(width*.49f)));
         int pane=Math.max(dp(185),width-pinned-dp(4)-2);
         int gap=dp(4),code=Math.round(pane*.26f);
         int phoneWidth=Math.max(dp(96),Math.round(pane*.44f));
@@ -4188,10 +4190,9 @@ public class MainActivity extends Activity {
             for(int k=0;k<5;k++){
                 TextView group=gridText(values[k],new int[]{14,16,15,16,15}[k],k==3?0xff4036aa:k==0||k==4?0xff425883:0xff182950,k==3||k==4);
                 if(k==1){
-                    group.setMaxLines(2);
+                    group.setMaxLines(1);
                     group.setGravity(Gravity.CENTER);
-                    group.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
-                    group.setAutoSizeTextTypeUniformWithConfiguration(12,17,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
+                    group.setAutoSizeTextTypeUniformWithConfiguration(10,17,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
                 }
                 if(k==3&&!phone.isEmpty()){
                     group.setContentDescription("اتصال "+phone);
