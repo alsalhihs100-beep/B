@@ -756,9 +756,7 @@ public class MainActivity extends Activity {
             LinearLayout buttons=line();
             Button restore=action("استرجاع",0xffdaf6ed,0xff006851,v->trashAction(dialog,item,false));
             Button purge=action("حذف نهائي",0xffffe5ee,0xffa30d39,v->
-                new android.app.AlertDialog.Builder(this).setTitle("حذف نهائي من كل السجلات؟")
-                .setMessage(details+"\n"+when+"\nستُحذف الزيارة من كل السجلات والمحذوفات، ولن تتمكن من استرجاعها.")
-                .setNegativeButton("رجوع",null).setPositiveButton("حذف نهائي",(d,i)->trashAction(dialog,item,true)).show());
+                confirmDelete(()->trashAction(dialog,item,true)));
             for(Button button:new Button[]{restore,purge}){
                 button.setTextSize(14);buttons.addView(button,new LinearLayout.LayoutParams(0,dp(48),1));
                 if(button==restore)buttons.addView(new View(this),dp(8),1);
@@ -1403,11 +1401,7 @@ public class MainActivity extends Activity {
             Button view=action("عرض",0xffe9e3ff,0xff542bad,v->previewReport(day,visits,monthly,false));
             view.setContentDescription("عرض PDF "+values[1]);
             Button remove=action("حذف",0xffffe5f0,0xffac184d,v->{
-                new android.app.AlertDialog.Builder(this)
-                    .setTitle("حذف زيارات "+(monthly?"الأسبوع ":"")+values[0]+" "+values[1]+"؟")
-                    .setMessage("عدد الزيارات المحددة "+visits.size()+(monthly?"\nسيتم حذفها من زيارات الشهر فقط.":"\nسيتم حذفها من زيارات الأسبوع فقط.")+incomeNotice(visits))
-                    .setNegativeButton("إلغاء",null)
-                    .setPositiveButton("حذف",(d,i)->deleteWeekDay(day,visits,monthly)).show();
+                confirmDelete(()->deleteWeekDay(day,visits,monthly));
             });
             remove.setContentDescription("حذف زيارات "+values[1]);
             LinearLayout actions=line();actions.setPadding(dp(2),0,dp(2),0);
@@ -1536,9 +1530,11 @@ public class MainActivity extends Activity {
         }
         return total;
     }
-    static String incomeNotice(List<JSONObject> visits){
-        long amount=reportIncome(visits);
-        return amount==0?"\nلن يُخصم أي مبلغ إضافي.":"\nسيُخصم "+amount+" ريال من كل إجمالي يشمل هذه الزيارات، مرة واحدة فقط.";
+    void confirmDelete(Runnable onYes){
+        new android.app.AlertDialog.Builder(this)
+            .setMessage("هل تريد الحذف؟")
+            .setPositiveButton("نعم",(dialog,which)->onYes.run())
+            .setNegativeButton("لا",null).show();
     }
     void reportBar(FrameLayout root,ScrollView scroll){
         boolean weekly=screen==5,monthly=screen==6;
@@ -1843,9 +1839,7 @@ public class MainActivity extends Activity {
             });
             remove.setOnClickListener(v->{
                 if(editingToday!=null&&editingToday!=edit){message("احفظ التعديل الحالي أولًا");return;}
-                new android.app.AlertDialog.Builder(this).setTitle("حذف الزيارة من زيارات اليوم فقط؟")
-                    .setMessage(values[0]+"  "+values[3]+incomeNotice(Collections.singletonList(item))).setNegativeButton("رجوع",null)
-                    .setPositiveButton("حذف",(d,i)->commitToday(item,null)).show();
+                confirmDelete(()->commitToday(item,null));
             });
             grid.addView(row,-1,dp(64));
             View separator=new View(this);separator.setBackgroundColor(0xffdfdbfa);grid.addView(separator,-1,dp(1));
