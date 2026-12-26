@@ -2434,7 +2434,7 @@ public class MainActivity extends Activity {
             }
         }
         static final String SCAN_HINT="الرجاء إظهار الاسم ورقم الزيارة ورقم الجوال معًا";
-        volatile boolean busy;
+        volatile boolean busy,reviewing;
         volatile int generation;
         boolean active;
         long last;
@@ -2609,7 +2609,7 @@ public class MainActivity extends Activity {
                 cam.setPreviewCallbackWithBuffer((bytes,c)->{
                     if(c!=cam||bytes==null)return;
                     long now=android.os.SystemClock.elapsedRealtime();
-                    if(!busy&&now>=settleUntil&&now-last>=65){
+                    if(!busy&&!reviewing&&now>=settleUntil&&now-last>=65){
                         busy=true;last=now;
                         System.arraycopy(bytes,0,copy,0,w*h);
                         reader.execute(()->{
@@ -2640,6 +2640,44 @@ public class MainActivity extends Activity {
             }
         }
         static final int TEXT=0,VISIT=1,MOBILE=2;
+        static String checkedId(String value){
+            if(value==null)return "";
+            StringBuilder id=new StringBuilder(7);
+            boolean ended=false;
+            for(int i=0;i<value.length();i++){
+                char c=value.charAt(i);
+                int n=Character.digit(c,10);
+                if(n>=0){
+                    if(ended||id.length()==7)return "";
+                    id.append(n);
+                }else if(Character.isLetter(c))return "";
+                else if(id.length()>0&&Character.getType(c)!=Character.FORMAT)ended=true;
+            }
+            return id.length()>=6&&id.charAt(0)=='7'?id.toString():"";
+        }
+        static String agreeId(String first,String second){
+            String id=checkedId(first);
+            return !id.isEmpty()&&id.equals(checkedId(second))?id:"";
+        }
+        static boolean nearNumber(String a,String b){
+            if(a.length()>b.length())return nearNumber(b,a);
+            if(a.isEmpty()||b.length()-a.length()>1)return false;
+            int i=0,j=0,errors=0;
+            while(i<a.length()&&j<b.length()){
+                if(a.charAt(i)==b.charAt(j)){i++;j++;continue;}
+                if(++errors>1)return false;
+                if(a.length()==b.length())i++;
+                j++;
+            }
+            return errors+(b.length()-j)<=1;
+        }
+        static boolean possibleRepeat(String person,String phone,String number,String[] d){
+            String mobile=localNumber(phone,true);
+            if(d[3].equals(mobile))return true;
+            String name=person.replaceAll("[^ء-ي]","");
+            boolean sameName=name.length()>=5&&name.equals(d[0].replaceAll("[^ء-ي]",""));
+            return (sameName||mobile!=null&&nearNumber(mobile,d[3]))&&nearNumber(number,d[2]);
+        }
         static boolean fitsField(String raw,int field){
             if(raw==null||raw.trim().isEmpty())return false;
             if(field==TEXT)return true;
@@ -2673,6 +2711,12 @@ public class MainActivity extends Activity {
                 synchronized(api){
                 api.setImage(large);api.setPageSegMode(number?7:13);
                 String raw=api.getUTF8Text();
+                if(field==VISIT){
+                    String first=checkedId(raw);
+                    if(first.isEmpty())return "";
+                    api.setPageSegMode(13);
+                    return agreeId(first,api.getUTF8Text());
+                }
                 if(!fitsField(raw,field)){
                     api.setPageSegMode(number?13:7);
                     String alternative=api.getUTF8Text();
@@ -2844,14 +2888,57 @@ public class MainActivity extends Activity {
                 if(old==null){status(token,"ثبّت الزيارة "+d[2]+" للتحقق",null);return;}
                 if(!d[1].equals(old[1]))d[1]="";
                 if(!d[4].equals(old[4]))d[4]="";
+                saveChecked(token,d,null);
+            }catch(Exception|LinkageError|OutOfMemoryError e){
+                older=prior=null;status(token,"تعذّرت القراءة · أعد فتح الكاميرا",null);
+            }
+        }
+        void reviewRepeat(int token,String[] d,String existing){
+            reviewing=true;
+            runOnUiThread(()->{
+                if(!active||token!=generation||isFinishing()||isDestroyed()){reviewing=false;return;}
+                new android.app.AlertDialog.Builder(this)
+                    .setTitle("زيارة محتمل تكرارها")
+                    .setMessage("رقم الزيارة المحفوظة  "+(existing.isEmpty()?"غير مسجل":existing)
+                        +"\nرقم الزيارة المقروء  "+d[2]+"\nهل هذه زيارة مختلفة؟")
+                    .setNegativeButton("تجاهل",(dialog,i)->{
+                        if(token!=generation){reviewing=false;return;}
+                        reader.execute(()->{seen.add(d[2]);reviewing=false;});
+                    })
+                    .setPositiveButton("حفظ كزيارة جديدة",(dialog,i)->{
+                        if(token!=generation){reviewing=false;return;}
+                        reader.execute(()->{
+                            try{if(token==generation)saveChecked(token,d,existing);}
+                            catch(Exception e){status(token,"تعذّر الحفظ",null);}
+                            finally{reviewing=false;}
+                        });
+                    }).setOnCancelListener(dialog->reviewing=false).show();
+            });
+        }
+        void saveChecked(int token,String[] d,String approved)throws JSONException{
                 synchronized(DATA){
                     if(token!=generation)return;
                     SharedPreferences prefs=getSharedPreferences(getIntent().getStringExtra("scope"),0);
                     JSONArray rows=new JSONArray(prefs.getString("rows","[]"));
+                    long day=getIntent().getLongExtra("day",0);
+                    String conflict=null;
                     for(int j=0;j<rows.length();j++){
-                        if(d[2].equals(digits(rows.getJSONObject(j).optString("num")))){
+                        JSONObject row=rows.getJSONObject(j);
+                        if(row.has("deletedId"))continue;
+                        String number=digits(row.optString("num"));
+                        if(d[2].equals(number)){
                             seen.add(d[2]);status(token,"مكرر",null);return;
                         }
+                        long stamp=completed(row);
+                        if(stamp<=0)stamp=executionDay(row);
+                        long existing=stamp>0?scheduledDay(stamp).toEpochDay():row.optLong("primaryDay",scheduledDay(row.optLong("time")).toEpochDay());
+                        if(existing==day&&possibleRepeat(row.optString("person"),row.optString("phone"),number,d)){
+                            if(conflict==null||nearNumber(number,d[2]))conflict=number;
+                        }
+                    }
+                    if(conflict!=null&&!conflict.equals(approved)){
+                        reviewRepeat(token,d,conflict);
+                        return;
                     }
                     rows.put(new JSONObject().put("originalVisitId",java.util.UUID.randomUUID().toString())
                         .put("primaryDay",getIntent().getLongExtra("day",0)).put("person",d[0]).put("city",d[1])
@@ -2864,9 +2951,6 @@ public class MainActivity extends Activity {
                     seen.add(d[2]);
                 }
                 justSaved=d[2];status(token,"تم بنجاح",d);
-            }catch(Exception|LinkageError|OutOfMemoryError e){
-                older=prior=null;status(token,"تعذّرت القراءة · أعد فتح الكاميرا",null);
-            }
         }
         android.media.ToneGenerator tones;
         void playSavedTone(){
