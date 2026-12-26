@@ -2312,11 +2312,38 @@ public class MainActivity extends Activity {
         final java.util.concurrent.ExecutorService reader=java.util.concurrent.Executors.newSingleThreadExecutor();
         com.googlecode.tesseract.android.TessBaseAPI engine;
         int px(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+        static int scanInset(int height){return Math.round(height*.225f);}
+        static int[] enhance(byte[] gray,int stride,int left,int top,int width,int height){
+            int[] hist=new int[256];
+            int samples=0;
+            for(int y=0;y<height;y+=3)for(int x=0;x<width;x+=3){
+                hist[gray[(top+y)*stride+left+x]&255]++;samples++;
+            }
+            int lo=0,hi=255,cut=samples/200,n=0;
+            while(lo<255&&(n+=hist[lo])<=cut)lo++;
+            n=0;
+            while(hi>0&&(n+=hist[hi])<=cut)hi--;
+            int range=hi-lo;
+            float gain=range<30?1f:Math.max(1f,Math.min(1.8f,230f/range));
+            float bias=gain==1f?0f:128f-(lo+hi)*.5f*gain;
+            int[] lut=new int[256];
+            for(int i=0;i<256;i++)lut[i]=0xff000000|Math.max(0,Math.min(255,Math.round(i*gain+bias)))*65793;
+            int[] out=new int[width*height];
+            for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+                int p=(top+y)*stride+left+x,v=gray[p]&255;
+                if(x>0&&x+1<width&&y>0&&y+1<height){
+                    int edges=4*v-(gray[p-1]&255)-(gray[p+1]&255)-(gray[p-stride]&255)-(gray[p+stride]&255);
+                    if(Math.abs(edges)>20)v+=Math.max(-18,Math.min(18,edges/7));
+                }
+                out[y*width+x]=lut[Math.max(0,Math.min(255,v))];
+            }
+            return out;
+        }
         class Guide extends View{
             final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
             Guide(){super(LiveCamera.this);}
             protected void onDraw(Canvas c){
-                float w=getWidth(),h=getHeight(),x=w*.035f,y=h*.19f;
+                float w=getWidth(),h=getHeight(),x=w*.035f,y=scanInset(getHeight());
                 pen.setStyle(Paint.Style.FILL);pen.setColor(0x99071124);
                 c.drawRect(0,0,w,y,pen);c.drawRect(0,h-y,w,h,pen);
                 c.drawRect(0,y,x,h-y,pen);c.drawRect(w-x,y,w,h-y,pen);
@@ -2382,6 +2409,14 @@ public class MainActivity extends Activity {
                 c.release();
             }
         }
+        Camera.Size previewSize(List<Camera.Size> sizes){
+            Camera.Size best=null;
+            for(Camera.Size s:sizes){
+                if(s.width>2560||s.height>1920||s.width*3<s.height*4)continue;
+                if(best==null||s.height>best.height||(s.height==best.height&&s.width<best.width))best=s;
+            }
+            return best!=null?best:choose(sizes,1920,4d/3);
+        }
         Camera.Size choose(List<Camera.Size> sizes,int target,double ratio){
             Camera.Size best=null;double score=Double.MAX_VALUE;
             for(Camera.Size s:sizes){
@@ -2400,7 +2435,7 @@ public class MainActivity extends Activity {
                 cam=Camera.open(id);hint.setText("وجّه الكاميرا إلى الزيارة");
                 int rotation=(info.orientation-getWindowManager().getDefaultDisplay().getRotation()*90+360)%360;
                 Camera.Parameters params=cam.getParameters();
-                Camera.Size size=choose(params.getSupportedPreviewSizes(),1920,4d/3);
+                Camera.Size size=previewSize(params.getSupportedPreviewSizes());
                 Camera.Size picture=choose(params.getSupportedPictureSizes(),3200,(double)size.width/size.height);
                 params.setPreviewSize(size.width,size.height);params.setPictureSize(picture.width,picture.height);
                 params.setPreviewFormat(ImageFormat.NV21);params.setPictureFormat(ImageFormat.JPEG);
@@ -2445,12 +2480,8 @@ public class MainActivity extends Activity {
                     }
                     engine.setPageSegMode(11);
                 }
-                int left=w*35/1000,top=h*19/100,width=w-2*left,height=h-2*top;
-                int[] rgb=new int[width*height];
-                for(int y=0;y<height;y++)for(int x=0;x<width;x++){
-                    int grayValue=gray[(top+y)*w+left+x]&255;
-                    rgb[y*width+x]=0xff000000|grayValue*65793;
-                }
+                int left=w*35/1000,top=scanInset(h),width=w-2*left,height=h-2*top;
+                int[] rgb=enhance(gray,w,left,top,width,height);
                 Bitmap image=Bitmap.createBitmap(rgb,width,height,Bitmap.Config.ARGB_8888);
                 String[] d;
                 try{engine.setImage(image);d=tabletRecord(engine.getUTF8Text());}
