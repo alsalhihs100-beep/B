@@ -2323,6 +2323,49 @@ public class MainActivity extends Activity {
     }
     @SuppressWarnings("deprecation")
     static class CardLines {
+        // Choose the slope that concentrates sampled ink into horizontal text rows.
+        static void straighten(byte[] p,int w,int left,int top,int width,int height){
+            int step=Math.max(2,width/105),stride=Math.max(2,width/360);
+            int[] xs=new int[4096],ys=new int[4096];
+            int n=0;
+            for(int y=0;y<height;y+=stride){
+                for(int x=step;x<width-step;x+=stride){
+                    int i=(top+y)*w+left+x,v=p[i]&255;
+                    if((p[i-step]&255)>v+14&&(p[i+step]&255)>v+14){
+                        if(n==xs.length)return;
+                        xs[n]=x-width/2;ys[n++]=y;
+                    }
+                }
+            }
+            if(n<100)return;
+            int[] bins=new int[height+width+2];
+            int best=0,score=0,flat=0;
+            for(int k=-12;k<=12;k++){
+                Arrays.fill(bins,0);
+                int value=0;
+                for(int j=0;j<n;j++){
+                    int row=(ys[j]+width/2-Math.round(xs[j]*k/115f))/stride;
+                    value+=bins[row]++;
+                }
+                if(k==0)flat=value;
+                if(value>score){score=value;best=k;}
+            }
+            if(best==0||score<flat*1.04)return;
+            int[] shift=new int[width];
+            for(int x=0;x<width;x++)shift[x]=Math.round((x-width/2)*best/115f);
+            // Traverse each half in the safe direction so no second frame is needed.
+            for(int pass=0;pass<2;pass++){
+                boolean positive=pass==0;
+                int lo=positive==(best>0)?width/2:0,hi=lo==0?width/2:width;
+                for(int j=0;j<height;j++){
+                    int y=positive?j:height-1-j,base=(top+y)*w+left;
+                    for(int x=lo;x<hi;x++){
+                        int source=y+shift[x];
+                        p[base+x]=source<0||source>=height?(byte)255:p[base+x+shift[x]*w];
+                    }
+                }
+            }
+        }
         static ArrayList<int[]> find(byte[] p,int w,int h,int x0,int y0,int width,int height){
             ArrayList<int[]> lines=new ArrayList<>();
             int step=Math.max(2,width/95),start=-1,end=-1;
@@ -2341,7 +2384,7 @@ public class MainActivity extends Activity {
                     if(t>=Math.max(6,width/95)&&t<width/11){
                         int left=-1,right=-1,l=0,r=0;
                         for(int x=0;x<width;x++)if(ink[x]>start){
-                            if(left<0||x-right>Math.max(width/50,t*4/5))left=x;
+                            if(left<0||x-right>Math.max(width/38,t))left=x;
                             right=x;
                             if(right-left>r-l){r=right;l=left;}
                         }
@@ -2353,7 +2396,7 @@ public class MainActivity extends Activity {
             return lines;
         }
         static int[] box(int[] line,int w,int h){
-            int pad=(line[3]-line[1]+1)/2;
+            int pad=Math.max(w/68,(line[3]-line[1]+1)/2);
             return new int[]{Math.max(0,line[0]-pad),Math.max(0,line[1]-pad),Math.min(w,line[2]+pad+1),Math.min(h,line[3]+pad+1)};
         }
     }
@@ -2694,7 +2737,16 @@ public class MainActivity extends Activity {
             catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException(e);}
             catch(java.util.concurrent.ExecutionException e){throw new IOException(e);}
         }
-        int cardLines;
+        int cardLines,requestedZoom;
+        String[] older;
+        long priorTime,olderTime;
+        static String[] matchRecent(String[] current,String[] first,long firstTime,String[] second,long secondTime,long now){
+            if(current==null)return null;
+            if(now-firstTime<=3000&&sameTabletVisit(first,current))return first;
+            if(now-secondTime<=3000&&sameTabletVisit(second,current))return second;
+            return null;
+        }
+
         String[] card(byte[] gray,int w,int h,int left,int top,int width,int height,int token)throws IOException{
             ArrayList<int[]> lines=CardLines.find(gray,w,h,left,top,width,height);cardLines=lines.size();
             String[] known=null;
@@ -2726,7 +2778,7 @@ public class MainActivity extends Activity {
                 if(seen.contains(visit)){known=new String[]{"","",visit,"",""};continue;}
                 if(missCount>=1&&prior==null&&android.os.SystemClock.elapsedRealtime()>=retryZoomAt){
                     int target=targetRatio(ratio,w,h,width,height,gap,new int[][]{name,id,city,phone});
-                    if(target>=ratio+12)adjust(token,target,false);
+                    if(target>=ratio+12)requestedZoom=target;
                 }
                 final String captured=earlyName;
                 final String[] fields=new String[2];
@@ -2749,28 +2801,34 @@ public class MainActivity extends Activity {
         }
         void readFrame(int token,byte[] gray,int w,int h){
             if(token!=generation)return;
-            if(priorToken!=token){prior=null;priorToken=token;missCount=0;justSaved="";}
+            if(priorToken!=token){older=prior=null;priorToken=token;missCount=0;justSaved="";}
             try{
                 int left=w*35/1000,top=scanInset(h),width=w-2*left,height=h-2*top;
+                CardLines.straighten(gray,w,left,top,width,height);
+                requestedZoom=0;
                 int beforeZoom=ratio;
                 String[] d=card(gray,w,h,left,top,width,height,token);
-                if(beforeZoom!=ratio){prior=null;return;}
-                if(d==null&&cardLines>=2&&missCount%2==1){
+                if(beforeZoom!=ratio){older=prior=null;return;}
+                if(d==null&&prior==null&&cardLines>=2&&missCount%2==1){
                     int[] boosted=enhance(gray,w,left,top,width,height);
                     for(int y=0;y<height;y++)for(int x=0;x<width;x++)
                         gray[(top+y)*w+left+x]=(byte)boosted[y*width+x];
                     int countBefore=cardLines;
                     d=card(gray,w,h,left,top,width,height,token);
                     cardLines=Math.max(cardLines,countBefore);
-                    if(beforeZoom!=ratio){prior=null;return;}
+                    if(beforeZoom!=ratio){older=prior=null;return;}
                 }
                 if(token!=generation)return;
-                String[] old=prior;prior=d;
+                long tick=android.os.SystemClock.elapsedRealtime();
+                String[] old=matchRecent(d,prior,priorTime,older,olderTime,tick);
+                older=prior;olderTime=priorTime;prior=d;priorTime=tick;
                 if(d==null){
                     missCount++;
                     if(missCount>=3)justSaved="";
 
-                    if(missCount==2||missCount%5==0){
+                    if(requestedZoom>0&&older==null){
+                        adjust(token,requestedZoom,false);
+                    }else if(older==null&&(missCount==2||missCount%5==0)){
                         if(ratio>100)retryZoomAt=android.os.SystemClock.elapsedRealtime()+6000;
                         adjust(token,ratio,cardLines>=2);
                     }
@@ -2779,10 +2837,11 @@ public class MainActivity extends Activity {
                 missCount=0;
                 if(!d[2].equals(justSaved))justSaved="";
                 if(seen.contains(d[2])){
+                    older=null;
                     status(token,justSaved.isEmpty()?"مكرر":"تم بنجاح",null);
                     return;
                 }
-                if(!sameTabletVisit(old,d)){status(token,"ثبّت الزيارة "+d[2]+" للتحقق",null);return;}
+                if(old==null){status(token,"ثبّت الزيارة "+d[2]+" للتحقق",null);return;}
                 if(!d[1].equals(old[1]))d[1]="";
                 if(!d[4].equals(old[4]))d[4]="";
                 synchronized(DATA){
@@ -2806,7 +2865,7 @@ public class MainActivity extends Activity {
                 }
                 justSaved=d[2];status(token,"تم بنجاح",d);
             }catch(Exception|LinkageError|OutOfMemoryError e){
-                prior=null;status(token,"تعذّرت القراءة · أعد فتح الكاميرا",null);
+                older=prior=null;status(token,"تعذّرت القراءة · أعد فتح الكاميرا",null);
             }
         }
         android.media.ToneGenerator tones;
