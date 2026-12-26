@@ -2628,7 +2628,7 @@ public class MainActivity extends Activity {
         com.googlecode.tesseract.android.TessBaseAPI arabic,numeric;
         void warmReader()throws IOException{
             if(arabic==null||numeric==null){
-                String path=prepareModels(this).getAbsolutePath()+"/";
+                String path=prepareModels(this,true).getAbsolutePath()+"/";
                 if(arabic==null){
                     arabic=new com.googlecode.tesseract.android.TessBaseAPI();
                     if(!arabic.init(path,"ara")){arabic.recycle();arabic=null;throw new IOException();}
@@ -2688,7 +2688,6 @@ public class MainActivity extends Activity {
         }
         String readLine(byte[] gray,int w,int h,int[] line,int field)throws IOException{
             boolean number=field!=TEXT;
-            warmReader();
             int[] b=CardLines.box(line,w,h);
             int width=b[2]-b[0],height=b[3]-b[1];
             int[] hist=new int[256],rgb=new int[width*height];
@@ -2714,11 +2713,19 @@ public class MainActivity extends Activity {
                 if(field==VISIT){
                     String first=checkedId(raw);
                     if(first.isEmpty())return "";
-                    api.setPageSegMode(13);
-                    return agreeId(first,api.getUTF8Text());
+                    // Supply a new image for the second pass, including when OCR caches results.
+                    int lw=large.getWidth(),lh=large.getHeight();
+                    int[] mask=new int[lw*lh];
+                    large.getPixels(mask,0,lw,0,0,lw,lh);
+                    for(int i=0;i<mask.length;i++)mask[i]=(mask[i]&255)>155?0xffffffff:0xff000000;
+                    Bitmap binary=Bitmap.createBitmap(mask,lw,lh,Bitmap.Config.ARGB_8888);
+                    try{
+                        api.setPageSegMode(13);api.setImage(binary);
+                        return agreeId(first,api.getUTF8Text());
+                    }finally{binary.recycle();}
                 }
                 if(!fitsField(raw,field)){
-                    api.setPageSegMode(number?13:7);
+                    api.setPageSegMode(number?13:7);api.setImage(large);
                     String alternative=api.getUTF8Text();
                     if(fitsField(alternative,field))raw=alternative;
                 }
@@ -2786,8 +2793,8 @@ public class MainActivity extends Activity {
         long priorTime,olderTime;
         static String[] matchRecent(String[] current,String[] first,long firstTime,String[] second,long secondTime,long now){
             if(current==null)return null;
-            if(now-firstTime<=3000&&sameTabletVisit(first,current))return first;
-            if(now-secondTime<=3000&&sameTabletVisit(second,current))return second;
+            if(now-firstTime<=3000&&sameTabletVisit(first,current)&&first[1].equals(current[1]))return first;
+            if(now-secondTime<=3000&&sameTabletVisit(second,current)&&second[1].equals(current[1]))return second;
             return null;
         }
 
@@ -2812,31 +2819,27 @@ public class MainActivity extends Activity {
                 if(++tries>4)return known;
                 if(token!=generation)return null;
                 final int[] personBox=name;
-                // Only speculate on the first aligned candidate of a confirmation frame.
-                boolean confirm=tries==1&&prior!=null&&!prior[0].isEmpty();
-                java.util.concurrent.Future<String> early=confirm?labels.submit(()->readLine(gray,w,h,personBox,TEXT)):null;
-                String visit,earlyName=null;
-                try{visit=digits(readLine(gray,w,h,id,VISIT));}
-                finally{if(early!=null)earlyName=joinText(early);}
-                if(!visit.matches("7[0-9]{5,6}"))continue;
-                if(seen.contains(visit)){known=new String[]{"","",visit,"",""};continue;}
-                if(missCount>=1&&prior==null&&android.os.SystemClock.elapsedRealtime()>=retryZoomAt){
-                    int target=targetRatio(ratio,w,h,width,height,gap,new int[][]{name,id,city,phone});
-                    if(target>=ratio+12)requestedZoom=target;
-                }
-                final String captured=earlyName;
-                final String[] fields=new String[2];
+                warmReader();
+                // Each worker owns its own OCR engine. Finish both before reusing this frame.
+                String[] fields=new String[2];
                 java.util.concurrent.Future<String> words=labels.submit(()->{
                     fields[0]=readLine(gray,w,h,city,TEXT);
                     if(!fields[0].contains("مدين")&&!fields[0].contains(":")&&!fields[0].contains("："))return "";
-                    return captured!=null?captured:readLine(gray,w,h,personBox,TEXT);
+                    return readLine(gray,w,h,personBox,TEXT);
                 });
-                String mobile;
-                try{mobile=localNumber(digits(readLine(gray,w,h,phone,MOBILE)),true);}
-                finally{fields[1]=joinText(words);}
+                String visit,mobile;
+                try{
+                    visit=readLine(gray,w,h,id,VISIT);
+                    if(visit.isEmpty())continue;
+                    if(seen.contains(visit)){known=new String[]{"","",visit,"",""};continue;}
+                    if(missCount>=1&&prior==null&&android.os.SystemClock.elapsedRealtime()>=retryZoomAt){
+                        int target=targetRatio(ratio,w,h,width,height,gap,new int[][]{name,id,city,phone});
+                        if(target>=ratio+12)requestedZoom=target;
+                    }
+                    mobile=localNumber(digits(readLine(gray,w,h,phone,MOBILE)),true);
+                }finally{fields[1]=joinText(words);}
                 if(mobile==null||mobile.length()!=10)continue;
                 String label=fields[0];
-                if(!label.contains("مدين")&&!label.contains(":")&&!label.contains("："))continue;
                 String person=cleanArabic(fields[1],false);
                 if(!person.contains(" ")||person.matches(".*(?:الزيارة|الجوال|المدينة|رقم|الاسم|تخزين).*"))continue;
                 return new String[]{person,cleanArabic(label,true),visit,mobile,""};
@@ -2886,7 +2889,6 @@ public class MainActivity extends Activity {
                     return;
                 }
                 if(old==null){status(token,"ثبّت الزيارة "+d[2]+" للتحقق",null);return;}
-                if(!d[1].equals(old[1]))d[1]="";
                 if(!d[4].equals(old[4]))d[4]="";
                 saveChecked(token,d,null);
             }catch(Exception|LinkageError|OutOfMemoryError e){
@@ -3061,9 +3063,10 @@ public class MainActivity extends Activity {
         cameraButton.setEnabled(!busy);confirm.setEnabled(!busy);
         for(EditText[] fields:inputs)for(EditText cell:fields)cell.setEnabled(!busy);
     }
-    static synchronized File prepareModels(android.content.Context context) throws IOException{
+    static File prepareModels(android.content.Context context) throws IOException{return prepareModels(context,false);}
+    static synchronized File prepareModels(android.content.Context context,boolean live) throws IOException{
         File base=new File(context.getFilesDir(),"ocr4"),dir=new File(base,"tessdata");dir.mkdirs();
-        for(String lang:new String[]{"ara","eng","ara_best"}){
+        for(String lang:live?new String[]{"ara","eng"}:new String[]{"ara","eng","ara_best"}){
             File model=new File(dir,lang+".traineddata");
             if(!model.exists()){
                 File temp=new File(dir,lang+".tmp");
