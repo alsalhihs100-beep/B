@@ -685,6 +685,14 @@ public class MainActivity extends Activity {
     boolean leaving;
     void openTrash(){
         if(reading||leaving){message("انتظر انتهاء العملية الحالية");return;}
+        android.app.Dialog dialog=new android.app.Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        dialog.getWindow().setWindowAnimations(0);
+        dialog.getWindow().setLayout(Math.min(dp(440),getResources().getDisplayMetrics().widthPixels-dp(24)),(int)(getResources().getDisplayMetrics().heightPixels*.77));
+        renderTrash(dialog);
+    }
+    void renderTrash(android.app.Dialog dialog){
         List<JSONObject> items=new ArrayList<>();
         try{
             JSONArray all=rows();
@@ -694,8 +702,7 @@ public class MainActivity extends Activity {
             }
         }catch(JSONException e){message("تعذّر عرض المحذوفات");return;}
         items.sort((a,b)->Long.compare(b.optLong("trashTime"),a.optLong("trashTime")));
-        android.app.Dialog dialog=new android.app.Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
         LinearLayout box=column();box.setBackground(frost(24));box.setPadding(dp(12),dp(12),dp(12),dp(12));
         box.addView(text("المحذوفات  ·  "+items.size(),21,INK),-1,dp(48));
         ScrollView scroll=new ScrollView(this);LinearLayout list=column();scroll.addView(list);
@@ -721,8 +728,40 @@ public class MainActivity extends Activity {
         LinearLayout footer=line();footer.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
         footer.setPadding(0,dp(8),0,0);
         final String owner=profile;
+        FrameLayout host=new FrameLayout(this);
+        host.addView(box,-1,-1);
+        FrameLayout shade=new FrameLayout(this);
+        shade.setBackgroundColor(0x58091126);
+        shade.setVisibility(View.GONE);
+        host.addView(shade,-1,-1);
+        LinearLayout question=column();
+        question.setBackground(panel(0xfffcfcff,18));
+        question.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        question.setClickable(true);
+        question.setPadding(dp(8),dp(10),dp(8),dp(8));
+        shade.addView(question,new FrameLayout.LayoutParams(Math.min(dp(248),getResources().getDisplayMetrics().widthPixels-dp(44)),-2,Gravity.CENTER));
+        question.addView(text("حذف كل المحذوفات نهائيًا؟",16,INK),-1,-2);
+        question.addView(text("السجلات "+items.size(),14,SLATE),-1,-2);
+        LinearLayout keys=line();keys.setPadding(0,dp(6),0,0);question.addView(keys,-1,-2);
+        Runnable hide=()->{
+            shade.setVisibility(View.GONE);
+            box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        };
+        shade.setOnClickListener(v->hide.run());
+        keys.addView(modalKey("نعم",ROSE,WHITE,v->{
+            if(shade.getVisibility()!=View.VISIBLE)return;
+            hide.run();clearTrash(dialog,items,owner);
+        }),new LinearLayout.LayoutParams(0,dp(48),1));
+        keys.addView(new View(this),dp(10),1);
+        keys.addView(modalKey("لا",0xffeeeff8,INK,v->hide.run()),new LinearLayout.LayoutParams(0,dp(48),1));
+        dialog.setOnKeyListener((d,key,event)->{
+            if(key!=android.view.KeyEvent.KEYCODE_BACK||shade.getVisibility()!=View.VISIBLE)return false;
+            if(event.getAction()==android.view.KeyEvent.ACTION_UP)hide.run();
+            return true;
+        });
         Button empty=action("حذف",0xffffe5ee,0xffa30d39,v->{
-            askVisit("حذف كل المحذوفات نهائيًا؟","السجلات "+items.size(),"نعم","لا",ROSE,()->clearTrash(dialog,items,owner));
+            box.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+            shade.setVisibility(View.VISIBLE);
 
         });
         empty.setEnabled(!items.isEmpty());empty.setAlpha(items.isEmpty()?.42f:1f);
@@ -735,9 +774,8 @@ public class MainActivity extends Activity {
         footer.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
         footer.addView(close,new LinearLayout.LayoutParams(0,dp(48),1));
         box.addView(footer,-1,-2);
-        dialog.setContentView(box);
-        dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        dialog.show();dialog.getWindow().setLayout(Math.min(dp(440),getResources().getDisplayMetrics().widthPixels-dp(24)),(int)(getResources().getDisplayMetrics().heightPixels*.77));
+        dialog.setContentView(host);
+        if(!dialog.isShowing())dialog.show();
     }
     static JSONArray emptiedTrash(JSONArray all,List<JSONObject> displayed)throws JSONException{
         Map<String,String> expected=new HashMap<>();
@@ -760,10 +798,9 @@ public class MainActivity extends Activity {
         synchronized(DATA){
             try{
                 JSONArray updated=emptiedTrash(rows(),displayed);
-                if(updated==null){dialog.dismiss();openTrash();message("تغيّرت المحذوفات، راجعها قبل الحذف");return;}
+                if(updated==null){renderTrash(dialog);message("تغيّرت المحذوفات، راجعها قبل الحذف");return;}
                 if(!persist(updated)){message("تعذّر حفظ التغيير");return;}
-                dialog.dismiss();if(screen==7)show(7);
-                openTrash();message("تم إفراغ سلة المحذوفات");
+                renderTrash(dialog);
             }catch(JSONException error){message("تعذّر إفراغ المحذوفات");}
         }
     }
@@ -781,11 +818,12 @@ public class MainActivity extends Activity {
                     }
                     found=i;
                 }
-                if(found<0){dialog.dismiss();message("تغيّرت الزيارة، راجع المحذوفات");openTrash();return;}
+                if(found<0){renderTrash(dialog);message("تغيّرت الزيارة، راجع المحذوفات");return;}
                 all.put(found,restoreVisit(all.getJSONObject(found)));
                 if(!persist(all)){message("تعذّر حفظ التغيير");return;}
-                dialog.dismiss();if(screen==7)show(7);
-                openTrash();message("تم استرجاع الزيارة بتاريخها الأصلي");
+                renderTrash(dialog);
+                dialog.setOnDismissListener(d->{if(screen==7&&!isFinishing()&&!leaving)show(7);});
+                message("تم استرجاع الزيارة بتاريخها الأصلي");
             }catch(JSONException e){message("تعذّر تحديث المحذوفات");}
         }
     }
@@ -4123,11 +4161,11 @@ public class MainActivity extends Activity {
     }
     void drawGrid(JSONArray saved,VisitScroll visitLines)throws JSONException{
         int width=getResources().getDisplayMetrics().widthPixels-2*dp(visitInset());
-        int pinned=Math.min(dp(172),Math.max(dp(108),Math.round(width*.33f)));
+        int pinned=Math.min(dp(204),Math.max(dp(122),Math.round(width*.40f)));
         int pane=Math.max(dp(185),width-pinned-dp(4)-2);
         int gap=dp(4),code=Math.round(pane*.26f);
-        int phoneWidth=Math.round(pane*.44f);
-        int city=pane-code-phoneWidth-2*gap;
+        int phoneWidth=Math.max(dp(96),Math.round(pane*.44f));
+        int city=Math.max(dp(64),pane-code-phoneWidth-2*gap);
         int key=dp(49),schedule=dp(70);
         int[] widths={dp(26),pinned-dp(26)-gap,city,phoneWidth,code,dp(115),key,schedule,key};
         LinearLayout fixed=column(),moving=column();
@@ -4149,6 +4187,12 @@ public class MainActivity extends Activity {
             String[] values={String.valueOf(j+1),visibleValue(r.optString("person")),visibleValue(r.optString("city")),phone,visibleValue(r.optString("num"))};
             for(int k=0;k<5;k++){
                 TextView group=gridText(values[k],new int[]{14,16,15,16,15}[k],k==3?0xff4036aa:k==0||k==4?0xff425883:0xff182950,k==3||k==4);
+                if(k==1){
+                    group.setMaxLines(2);
+                    group.setGravity(Gravity.CENTER);
+                    group.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+                    group.setAutoSizeTextTypeUniformWithConfiguration(12,17,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
+                }
                 if(k==3&&!phone.isEmpty()){
                     group.setContentDescription("اتصال "+phone);
                     group.setOnClickListener(v->choosePhone(phone,values[1]));
