@@ -730,12 +730,12 @@ public class MainActivity extends Activity {
         glass.setCornerRadius(dp(23));
         glass.setStroke(dp(1),0xfaffffff);
         card.setBackground(glass);
-        android.widget.PopupWindow popup=new android.widget.PopupWindow(card,dp(168),dp(64),true);
+        android.widget.PopupWindow popup=new android.widget.PopupWindow(card,dp(116),dp(64),true);
         popup.setOutsideTouchable(true);
         popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         popup.setElevation(dp(5));
-        String[] names={profile.isEmpty()?"الدخول بحساب Google":"مزامنة","مكتبتي","تسجيل خروج"};
-        for(int i=0;i<3;i++){
+        String[] names={profile.isEmpty()?"الدخول بحساب Google":"مزامنة","تسجيل خروج"};
+        for(int i=0;i<names.length;i++){
             final int selected=i;
             FrameLayout entry=new FrameLayout(this);
             entry.setContentDescription(names[i]);
@@ -745,8 +745,8 @@ public class MainActivity extends Activity {
                 android.content.res.ColorStateList.valueOf(0x225147d8),null,panel(WHITE,17)));
             View icon=new View(this){
                 final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
-                final int tint=new int[]{0x805de2d2,0x899d90ff,0x80ff91a7}[selected];
-                final int ink=new int[]{0xff00675e,0xff4036b1,0xffad2149}[selected];
+                final int tint=new int[]{0x805de2d2,0x80ff91a7}[selected];
+                final int ink=new int[]{0xff00675e,0xffad2149}[selected];
                 final RectF tile=new RectF(1,1,39,39);
                 final LinearGradient wash=new LinearGradient(4,1,32,39,
                     new int[]{0xfbffffff,tint,0xbaffffff},new float[]{0,.72f,1},Shader.TileMode.CLAMP);
@@ -774,10 +774,6 @@ public class MainActivity extends Activity {
                         c.drawArc(10,10,30,30,16,140,false,pen);
                         mark.moveTo(29,10);mark.lineTo(29,16);mark.lineTo(23,16);
                         mark.moveTo(11,30);mark.lineTo(11,24);mark.lineTo(17,24);
-                    }else if(selected==1){
-                        mark.moveTo(20,14);mark.quadTo(15,11,9,12);mark.lineTo(9,27);
-                        mark.quadTo(15,26,20,29);mark.quadTo(25,26,31,27);mark.lineTo(31,12);
-                        mark.quadTo(25,11,20,14);mark.lineTo(20,29);
                     }else{
                         mark.moveTo(20,10);mark.lineTo(13,10);mark.quadTo(10,10,10,13);
                         mark.lineTo(10,27);mark.quadTo(10,30,13,30);mark.lineTo(20,30);
@@ -796,7 +792,7 @@ public class MainActivity extends Activity {
                     else if(!syncing)autoSync(true);
                     return;
                 }
-                if(selected==1)show(3);else if(profile.isEmpty())closeAccount(true);else syncAndExit();
+                if(profile.isEmpty())closeAccount(true);else syncAndExit();
             });
             card.addView(entry,dp(52),dp(52));
         }
@@ -2628,6 +2624,30 @@ public class MainActivity extends Activity {
         plus.setElevation(dp(1));
         FrameLayout.LayoutParams pos=new FrameLayout.LayoutParams(dp(62),dp(62),Gravity.BOTTOM|Gravity.LEFT);
         pos.setMargins(dp(18),0,0,dp(16));root.addView(plus,pos);
+        View library=new View(this){
+            final Paint pen=new Paint(Paint.ANTI_ALIAS_FLAG);
+            final Path mark=new Path();
+            {
+                pen.setStyle(Paint.Style.STROKE);pen.setColor(WHITE);pen.setStrokeWidth(2.2f);
+                pen.setStrokeJoin(Paint.Join.ROUND);pen.setStrokeCap(Paint.Cap.ROUND);
+                mark.moveTo(20,14);mark.quadTo(15,11,9,12);mark.lineTo(9,27);
+                mark.quadTo(15,26,20,29);mark.quadTo(25,26,31,27);mark.lineTo(31,12);
+                mark.quadTo(25,11,20,14);mark.lineTo(20,29);
+            }
+            @Override protected void onDraw(Canvas c){
+                super.onDraw(c);
+                c.save();c.scale(getWidth()/40f,getHeight()/40f);
+                c.drawPath(mark,pen);c.restore();
+            }
+        };
+        library.setContentDescription("مكتبتي");library.setTooltipText("مكتبتي");
+        library.setFocusable(true);
+        library.setOnClickListener(v->{if(!reading&&!leaving)show(3);});
+        library.setBackground(new android.graphics.drawable.RippleDrawable(
+            android.content.res.ColorStateList.valueOf(0x44ffffff),panel(0xff4036aa,20),null));
+        library.setElevation(dp(1));
+        FrameLayout.LayoutParams corner=new FrameLayout.LayoutParams(dp(62),dp(62),Gravity.BOTTOM|Gravity.RIGHT);
+        corner.setMargins(0,0,dp(18),dp(16));root.addView(library,corner);
     }
     TextView weekdayView,dateView;
     final String[] weekNames={"الاثنين","الثلاثاء","الأربعاء","الخميس","الجمعة","السبت","الأحد"};
