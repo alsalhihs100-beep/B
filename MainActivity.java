@@ -2372,7 +2372,24 @@ public class MainActivity extends Activity {
         Camera cam;
         TextureView preview;
         FrameLayout stage,frame;
-        TextView hint,summary;
+        TextView hint,summary,resultBanner;
+        long bannerUntil;
+        String justSaved="";
+        void showScanLabel(String label,boolean saved){
+            long now=android.os.SystemClock.elapsedRealtime();
+            if(saved||"تم بنجاح".equals(label)||"مكرر".equals(label)){
+                saved=saved||"تم بنجاح".equals(label);
+                resultBanner.setText(saved?"تم بنجاح":"مكرر");
+                resultBanner.setTextColor(saved?0xff74f5c6:0xffffcf66);
+                hint.setVisibility(View.INVISIBLE);
+                resultBanner.setVisibility(View.VISIBLE);
+                bannerUntil=now+1600;
+            }else if(now>=bannerUntil||label.startsWith("تعذّ")){
+                resultBanner.setVisibility(View.GONE);
+                hint.setVisibility(View.VISIBLE);
+                hint.setText(label);
+            }
+        }
         static final String SCAN_HINT="الرجاء إظهار الاسم ورقم الزيارة ورقم الجوال معًا";
         volatile boolean busy;
         volatile int generation;
@@ -2435,7 +2452,12 @@ public class MainActivity extends Activity {
             root.setFitsSystemWindows(true);root.setBackgroundColor(NIGHT);
             hint=new TextView(this);hint.setGravity(Gravity.CENTER);hint.setTextColor(WHITE);hint.setTextSize(16);hint.setMaxLines(1);hint.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
             hint.setText(SCAN_HINT);
-            hint.setPadding(px(12),px(9),px(12),px(9));root.addView(hint,-1,px(46));
+            hint.setPadding(px(12),px(9),px(12),px(9));FrameLayout header=new FrameLayout(this);
+            header.addView(hint,-1,-1);
+            resultBanner=new TextView(this);resultBanner.setGravity(Gravity.CENTER);
+            resultBanner.setTypeface(Typeface.DEFAULT_BOLD);resultBanner.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,27);
+            resultBanner.setVisibility(View.GONE);header.addView(resultBanner,-1,-1);
+            root.addView(header,-1,px(50));
             stage=new FrameLayout(this);stage.setBackgroundColor(Color.BLACK);
             root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
             frame=new FrameLayout(this);stage.addView(frame,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
@@ -2463,10 +2485,17 @@ public class MainActivity extends Activity {
                 cam.setParameters(p);
             }catch(RuntimeException ignored){}
         }
+        int zoomIndex;
         void resumeFeed(Camera source,int token){
             if(source!=cam||token!=generation)return;
             shooting=false;
             try{
+                if(zoomIndex>0)try{
+                    Camera.Parameters p=source.getParameters();
+                    if(p.isZoomSupported()&&p.getZoom()!=zoomIndex&&zoomIndex<=p.getMaxZoom()){
+                        p.setZoom(zoomIndex);source.setParameters(p);
+                    }
+                }catch(RuntimeException ignored){}
                 source.startPreview();
                 settleUntil=android.os.SystemClock.elapsedRealtime()+400;
             }catch(RuntimeException e){release();open();}
@@ -2542,7 +2571,7 @@ public class MainActivity extends Activity {
         public void onSurfaceTextureUpdated(SurfaceTexture s){}
         public boolean onSurfaceTextureDestroyed(SurfaceTexture s){release();return true;}
         void release(){
-            generation++;shooting=false;wantStill=false;stillSupported=false;
+            generation++;bannerUntil=0;showScanLabel(SCAN_HINT,false);shooting=false;wantStill=false;stillSupported=false;
             if(tones!=null){tones.release();tones=null;}
             Camera c=cam;cam=null;
             if(c!=null){
@@ -2573,7 +2602,7 @@ public class MainActivity extends Activity {
                 for(;id<Camera.getNumberOfCameras();id++){
                     Camera.getCameraInfo(id,info);if(info.facing==Camera.CameraInfo.CAMERA_FACING_BACK)break;
                 }
-                cam=Camera.open(id);ratio=100;noZoom=false;settleUntil=0;hint.setText(SCAN_HINT);
+                cam=Camera.open(id);zoomIndex=0;ratio=100;noZoom=false;settleUntil=0;hint.setText(SCAN_HINT);
                 int rotation=(info.orientation-getWindowManager().getDefaultDisplay().getRotation()*90+360)%360;
                 Camera.Parameters params=cam.getParameters();
                 Camera.Size size=previewSize(params.getSupportedPreviewSizes());
@@ -2677,7 +2706,7 @@ public class MainActivity extends Activity {
             runOnUiThread(()->{
                 if(token!=generation||cam==null||shooting||!active)return;
                 long now=android.os.SystemClock.elapsedRealtime();
-                if(!noZoom&&Math.abs(target-ratio)>=12){
+                if(!noZoom&&target>=ratio+12){
                     try{
                         Camera.Parameters p=cam.getParameters();
                         if(p.isZoomSupported()&&p.getZoomRatios()!=null){
@@ -2687,7 +2716,7 @@ public class MainActivity extends Activity {
                                 if(values.get(j)<=target&&values.get(j)>values.get(best))best=j;
                             if(best!=p.getZoom()){
                                 p.setZoom(best);cam.setParameters(p);
-                                ratio=values.get(best);settleUntil=now+520;refocusAfterZoom();
+                                zoomIndex=best;ratio=values.get(best);settleUntil=now+520;refocusAfterZoom();
                                 return;
                             }
                         }else noZoom=true;
@@ -2731,7 +2760,7 @@ public class MainActivity extends Activity {
         }
         void readFrame(int token,byte[] gray,int w,int h,boolean photo){
             if(token!=generation)return;
-            if(priorToken!=token){prior=null;priorToken=token;missCount=0;}
+            if(priorToken!=token){prior=null;priorToken=token;missCount=0;justSaved="";}
             try{
                 int left=photo?0:w*35/1000,top=photo?0:scanInset(h),width=w-2*left,height=h-2*top;
                 int beforeZoom=ratio;
@@ -2755,15 +2784,20 @@ public class MainActivity extends Activity {
                 String[] old=prior;prior=d;
                 if(d==null){
                     missCount++;
+                    if(missCount>=3)justSaved="";
                     if(!photo&&cardLines>=2&&missCount>=2&&stillSupported)wantStill=true;
                     if(missCount==2||missCount%5==0){
                         if(ratio>100)retryZoomAt=android.os.SystemClock.elapsedRealtime()+6000;
-                        adjust(token,100,cardLines>=2);
+                        adjust(token,ratio,cardLines>=2);
                     }
                     status(token,SCAN_HINT,null);return;
                 }
                 missCount=0;wantStill=false;
-                if(seen.contains(d[2])){status(token,"محفوظة · مرّر للتالية",null);return;}
+                if(!d[2].equals(justSaved))justSaved="";
+                if(seen.contains(d[2])){
+                    status(token,justSaved.isEmpty()?"مكرر":"تم بنجاح",null);
+                    return;
+                }
                 if(!sameTabletVisit(old,d)){if(photo&&old==null){wantStill=true;nextStill=0;}status(token,"ثبّت الزيارة "+d[2]+" للتحقق",null);return;}
                 if(!d[1].equals(old[1]))d[1]="";
                 if(!d[4].equals(old[4]))d[4]="";
@@ -2773,7 +2807,7 @@ public class MainActivity extends Activity {
                     JSONArray rows=new JSONArray(prefs.getString("rows","[]"));
                     for(int j=0;j<rows.length();j++){
                         if(d[2].equals(digits(rows.getJSONObject(j).optString("num")))){
-                            seen.add(d[2]);status(token,"محفوظة مسبقًا · مرّر للتالية",null);return;
+                            seen.add(d[2]);status(token,"مكرر",null);return;
                         }
                     }
                     rows.put(new JSONObject().put("originalVisitId",java.util.UUID.randomUUID().toString())
@@ -2786,7 +2820,7 @@ public class MainActivity extends Activity {
                     if(!edit.commit()){status(token,"تعذّر الحفظ",null);return;}
                     seen.add(d[2]);
                 }
-                status(token,"تم الحفظ · مرّر للتالية",d);
+                justSaved=d[2];status(token,"تم بنجاح",d);
             }catch(Exception|LinkageError|OutOfMemoryError e){
                 prior=null;status(token,"تعذّرت القراءة · أعد فتح الكاميرا",null);
             }
@@ -2806,7 +2840,7 @@ public class MainActivity extends Activity {
                     summary.setText("✓  "+(++count)+"   ·   "+d[0]+"   ·   "+d[2]+"\n"+d[3]);
                     summary.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
                 }
-                if(active&&token==generation){hint.setText(label);if(d!=null)playSavedTone();}
+                if(active&&token==generation){showScanLabel(label,d!=null);if(d!=null)playSavedTone();}
             });
         }
     }
