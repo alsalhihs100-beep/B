@@ -721,7 +721,7 @@ public class MainActivity extends Activity {
         footer.setPadding(0,dp(8),0,0);
         final String owner=profile;
         Button empty=action("حذف",0xffffe5ee,0xffa30d39,v->{
-            askVisit("سوف يتم حذف سلة المحذوفات كلها؟","عدد السجلات "+items.size()+"\nلا يمكن التراجع عن الحذف.","نعم","لا",ROSE,()->clearTrash(dialog,items,owner));
+            askVisit("حذف كل المحذوفات نهائيًا؟","السجلات "+items.size(),"نعم","لا",ROSE,()->clearTrash(dialog,items,owner));
 
         });
         empty.setEnabled(!items.isEmpty());empty.setAlpha(items.isEmpty()?.42f:1f);
@@ -1398,7 +1398,7 @@ public class MainActivity extends Activity {
             Button view=action("عرض",0xffe9e3ff,0xff542bad,v->previewReport(day,monthly?visits:rows,monthly,false));
             view.setContentDescription(monthly?"عرض PDF "+values[1]:"عرض ملخص الأسبوع");
             Button remove=action("حذف",0xffffe5f0,0xffac184d,v->{
-                askVisit(monthly?"حذف زيارات الأسبوع؟":"حذف زيارات اليوم؟",values[1]+"\nعدد الزيارات "+visits.size(),"حذف","رجوع",ROSE,()->deleteWeekDay(day,visits,monthly));
+                askVisit(monthly?"حذف زيارات الأسبوع؟":"حذف زيارات اليوم؟",values[1]+" · "+visits.size()+" زيارة","حذف","رجوع",ROSE,()->deleteWeekDay(day,visits,monthly));
             });
             remove.setContentDescription("حذف زيارات "+values[1]);
             LinearLayout actions=line();actions.setPadding(dp(2),0,dp(2),0);
@@ -1663,16 +1663,18 @@ public class MainActivity extends Activity {
         return b;
     }
     void askVisit(String title,String detail,String yes,String no,int tone,Runnable apply){
-        LinearLayout card=column();android.app.Dialog d=modal(card,342);
-        TextView badge=text(tone==SEA?"✓":tone==ROSE?"!":"↗",25,tone);
-        badge.setBackground(panel(tone==SEA?0xffdff7ef:tone==ROSE?0xffffe8ef:0xffede9ff,24));
-        LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(dp(48),dp(48));bp.gravity=Gravity.CENTER_HORIZONTAL;card.addView(badge,bp);
-        TextView heading=text(title,18,INK);heading.setPadding(0,dp(10),0,dp(6));card.addView(heading,-1,-2);
+        LinearLayout card=column();android.app.Dialog d=modal(card,248);
+        card.setPadding(dp(8),dp(10),dp(8),dp(8));
+        card.setBackground(panel(0xfffcfcff,18));
+        TextView heading=text(title,16,INK);
+        card.addView(heading,-1,-2);
         if(!detail.isEmpty()){
-            TextView info=text(detail,15,SLATE);info.setTypeface(Typeface.DEFAULT);
-            info.setTextDirection(View.TEXT_DIRECTION_RTL);info.setPadding(dp(5),0,dp(5),dp(4));card.addView(info,-1,-2);
+            TextView info=text(detail,14,SLATE);
+            info.setTypeface(Typeface.DEFAULT);
+            info.setTextDirection(View.TEXT_DIRECTION_RTL);
+            card.addView(info,-1,-2);
         }
-        LinearLayout keys=line();keys.setPadding(0,dp(14),0,0);card.addView(keys,-1,-2);
+        LinearLayout keys=line();keys.setPadding(0,dp(6),0,0);card.addView(keys,-1,-2);
         keys.addView(modalKey(yes,tone,WHITE,v->{if(d.isShowing()){d.dismiss();apply.run();}}),new LinearLayout.LayoutParams(0,dp(48),1));
         keys.addView(new View(this),dp(10),1);
         keys.addView(modalKey(no,0xffeeeff8,INK,v->d.dismiss()),new LinearLayout.LayoutParams(0,dp(48),1));
@@ -1821,7 +1823,7 @@ public class MainActivity extends Activity {
         if(screen!=5||!readyReport())return;
         List<JSONObject> selected=todayReport;
         java.time.LocalDate month=reportDay;
-        askVisit("نقل الزيارات إلى الشهرية؟","عدد الزيارات "+selected.size(),"نقل","رجوع",PLUM,()->{
+        askVisit("نقل للشهرية؟",selected.size()+" زيارة","نقل","رجوع",PLUM,()->{
             if(screen!=5||selected!=todayReport){message("تغيّرت القائمة، راجعها قبل النقل");return;}
             transferWeek(month,selected);
         });
@@ -2128,7 +2130,7 @@ public class MainActivity extends Activity {
             });
             remove.setOnClickListener(v->{
                 if(editingToday!=null&&editingToday!=edit){message("احفظ التعديل الحالي أولًا");return;}
-                askVisit("حذف الزيارة؟",item.optString("person")+"\nستُنقل الزيارة إلى سلة المحذوفات.","حذف","رجوع",ROSE,()->commitToday(item,null));
+                askVisit("حذف الزيارة؟",item.optString("person"),"حذف","رجوع",ROSE,()->commitToday(item,null));
             });
             grid.addView(row,-1,dp(64));
             View separator=new View(this);separator.setBackgroundColor(0xffdfdbfa);grid.addView(separator,-1,dp(1));
@@ -3390,7 +3392,7 @@ public class MainActivity extends Activity {
         bar.addView(name,new LinearLayout.LayoutParams(0,-1,1));bar.addView(date,-2,dp(48));
         View.OnLongClickListener edit=v->{
             if(reading||locked(noon(day),java.time.ZonedDateTime.now(RIYADH)))return true;
-            schedulePicker(target->askVisit("نقل جميع زيارات هذا اليوم؟","الموعد الجديد  "+displayDay(scheduledDay(target)),"نقل","رجوع",PLUM,()->moveGroup(day,target)));
+            schedulePicker(target->askVisit("نقل زيارات اليوم؟","إلى "+displayDay(scheduledDay(target)),"نقل","رجوع",PLUM,()->moveGroup(day,target)));
 
             return true;
         };
@@ -4089,11 +4091,11 @@ public class MainActivity extends Activity {
     void visitAction(JSONObject r,int index){
         if(reading)return;
         if(index==1){schedulePicker(target->changeVisit(r,"مجدولة",target));return;}
-        String detail=(r.optString("person")+"  "+r.optString("city")+"  "+r.optString("num")).trim();
+        String detail=(r.optString("person")+"  "+r.optString("num")).trim();
         boolean cancel=index==2;
         if(!cancel&&locked(executionDay(r),java.time.ZonedDateTime.now(RIYADH)))return;
-        askVisit(cancel?"إلغاء الزيارة؟":"تأكيد تنفيذ الزيارة؟",detail,
-            cancel?"إلغاء الزيارة":"تنفيذ","رجوع",cancel?ROSE:SEA,
+        askVisit(cancel?"إلغاء الزيارة؟":"تنفيذ الزيارة؟",detail,
+            cancel?"إلغاء":"تنفيذ","رجوع",cancel?ROSE:SEA,
             ()->changeVisit(r,cancel?null:"منفّذة",0));
 
     }
