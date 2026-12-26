@@ -167,7 +167,7 @@ public class MainActivity extends Activity {
             cover(root);
             return;
         }
-        ScrollView scroll=page==2?new EntryScroll():new ScrollView(this);scroll.setFillViewport(page==2||page==7);
+        ScrollView scroll=page==2?new EntryScroll():new ScrollView(this);scroll.setFillViewport(page==2||page==6||page==7);
         {
             View backdrop=new View(this);
             backdrop.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
@@ -1575,6 +1575,7 @@ public class MainActivity extends Activity {
         int bottom=(weekly||monthly)&&!todayReport.isEmpty()?82:10;
         if(monthly){
             add(income,44,8);
+            body.addView(new View(this),new LinearLayout.LayoutParams(-1,0,1f));
             archiveTable();
             ((FrameLayout.LayoutParams)scroll.getLayoutParams()).bottomMargin=dp(bottom);
         }else{
@@ -1608,6 +1609,19 @@ public class MainActivity extends Activity {
                 transferWeek(month,selected);
             }).show();
     }
+    static void moveIntoMonth(JSONObject item,java.time.ZonedDateTime now)throws JSONException{
+        long stamp=completed(item);
+        if(stamp<=0||item.has("deletedId"))throw new JSONException("Invalid visit");
+        if(removedFrom(item,2)){
+            long revision=trashRev(item,2);
+            int mask=item.optInt("removedPeriods")&~(1<<2);
+            item.put("trashRev2",revision+1).put("removedPeriods",mask);
+            if(mask==0)item.remove("trashTime");
+        }
+        item.put("completedAt",stamp).put("sentToWeek",true)
+            .put("sentToMonth",scheduledDay(stamp).toEpochDay())
+            .put("modified",Math.max(now.toInstant().toEpochMilli(),item.optLong("modified")+1));
+    }
     void transferWeek(java.time.LocalDate month,List<JSONObject> selected){
         if(screen!=5)return;
         synchronized(DATA){
@@ -1621,14 +1635,12 @@ public class MainActivity extends Activity {
                 for(int i=0;i<all.length();i++){
                     JSONObject item=all.getJSONObject(i);
                     if(!belongs(item,1,now))continue;
-                    if(removedFrom(item,2)){message("استرجع الزيارات المحذوفة من الشهر قبل نقل الأسبوع كاملًا");return;}
                     Long version=expected.remove(visitKey(item));
                     if(version==null||version!=item.optLong("modified")){show(5);message("تغيرت القائمة، راجعها قبل النقل");return;}
                     matches.add(item);
                 }
                 if(matches.isEmpty()||matches.size()!=selected.size()){show(5);message("تغيرت القائمة، أعد المحاولة");return;}
-                for(JSONObject item:matches)item.put("completedAt",completed(item)).put("sentToWeek",true)
-                    .put("sentToMonth",now.toLocalDate().toEpochDay()).put("modified",Math.max(System.currentTimeMillis(),item.optLong("modified")+1));
+                for(JSONObject item:matches)moveIntoMonth(item,now);
                 if(persist(all)){show(6);message("تم نقل الأسبوع");}
                 else message("تعذّر حفظ النقل");
             }catch(JSONException e){message("تعذّر نقل الزيارات");}
@@ -1666,14 +1678,14 @@ public class MainActivity extends Activity {
         }
         return days;
     }
-    static Map<java.time.YearMonth,List<JSONObject>> priorMonths(JSONArray all,java.time.LocalDate today)throws JSONException{
+    static Map<java.time.YearMonth,List<JSONObject>> archiveMonths(JSONArray all,java.time.LocalDate today)throws JSONException{
         Map<java.time.YearMonth,List<JSONObject>> groups=new TreeMap<>(Collections.reverseOrder());
         for(int i=0;i<all.length();i++){
             JSONObject item=all.getJSONObject(i);
             long stamp=completed(item);
             if(stamp<=0||item.has("deletedId")||removedFrom(item,2))continue;
             java.time.YearMonth key=java.time.YearMonth.from(scheduledDay(stamp));
-            if(key.isBefore(java.time.YearMonth.from(today)))groups.computeIfAbsent(key,k->new ArrayList<>()).add(item);
+            if(!scheduledDay(stamp).isAfter(today))groups.computeIfAbsent(key,k->new ArrayList<>()).add(item);
         }
         for(List<JSONObject> entries:groups.values())entries.sort((a,b)->Long.compare(completed(a),completed(b)));
         return groups;
@@ -1689,7 +1701,7 @@ public class MainActivity extends Activity {
         head.addView(text("الإجراء",15,0xff47288c),new LinearLayout.LayoutParams(0,-1,1));
         grid.addView(head,-1,dp(44));
         try{
-            Map<java.time.YearMonth,List<JSONObject>> history=priorMonths(rows(),reportDay);
+            Map<java.time.YearMonth,List<JSONObject>> history=archiveMonths(rows(),reportDay);
             if(history.isEmpty())grid.addView(text("لا توجد زيارات سابقة",14,SLATE),-1,dp(52));
             int n=0;
             for(Map.Entry<java.time.YearMonth,List<JSONObject>> e:history.entrySet()){
