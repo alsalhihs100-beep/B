@@ -1290,7 +1290,7 @@ public class MainActivity extends Activity {
             Button remove=action("حذف",0xffffe5f0,0xffac184d,v->{
                 new android.app.AlertDialog.Builder(this)
                     .setTitle("حذف زيارات "+(monthly?"الأسبوع ":"")+values[0]+" "+values[1]+"؟")
-                    .setMessage("عدد الزيارات المحددة "+visits.size()+(monthly?"\nسيتم حذفها من زيارات الشهر فقط.":"\nسيتم حذفها من زيارات الأسبوع فقط."))
+                    .setMessage("عدد الزيارات المحددة "+visits.size()+(monthly?"\nسيتم حذفها من زيارات الشهر فقط.":"\nسيتم حذفها من زيارات الأسبوع فقط.")+incomeNotice(visits))
                     .setNegativeButton("إلغاء",null)
                     .setPositiveButton("حذف",(d,i)->deleteWeekDay(day,visits,monthly)).show();
             });
@@ -1398,12 +1398,17 @@ public class MainActivity extends Activity {
     static long reportIncome(List<JSONObject> entries){
         long total=0;
         for(JSONObject row:entries){
-            if(row.has("deletedId")||completed(row)<=0)continue;
+            // Visibility is per period. Any removal excludes the visit from earnings everywhere.
+            if(row.has("deletedId")||row.optInt("removedPeriods",0)!=0||completed(row)<=0)continue;
             String program=row.optString("program").trim().replaceAll("\\s+"," ");
             if("الضمان الاجتماعي".equals(program)||"ضمان اجتماعي".equals(program)||"الضمان".equals(program))total+=30;
             else if("حساب المواطن".equals(program))total+=20;
         }
         return total;
+    }
+    static String incomeNotice(List<JSONObject> visits){
+        long amount=reportIncome(visits);
+        return amount==0?"\nلن يُخصم أي مبلغ إضافي.":"\nسيُخصم "+amount+" ريال من كل إجمالي يشمل هذه الزيارات، مرة واحدة فقط.";
     }
     void reportBar(FrameLayout root,ScrollView scroll){
         boolean weekly=screen==5,monthly=screen==6;
@@ -1666,7 +1671,7 @@ public class MainActivity extends Activity {
             remove.setOnClickListener(v->{
                 if(editingToday!=null&&editingToday!=edit){message("احفظ التعديل الحالي أولًا");return;}
                 new android.app.AlertDialog.Builder(this).setTitle("حذف الزيارة من زيارات اليوم فقط؟")
-                    .setMessage(values[0]+"  "+values[3]).setNegativeButton("رجوع",null)
+                    .setMessage(values[0]+"  "+values[3]+incomeNotice(Collections.singletonList(item))).setNegativeButton("رجوع",null)
                     .setPositiveButton("حذف",(d,i)->commitToday(item,null)).show();
             });
             grid.addView(row,-1,dp(64));
