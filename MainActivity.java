@@ -2476,7 +2476,8 @@ public class MainActivity extends Activity {
         public void onSurfaceTextureUpdated(SurfaceTexture s){}
         public boolean onSurfaceTextureDestroyed(SurfaceTexture s){release();return true;}
         void release(){
-            generation++;
+            generation++;events=new ScanEvents();
+            if(tones!=null){tones.release();tones=null;}
             Camera c=cam;cam=null;
             if(c!=null){
                 try{c.setPreviewCallbackWithBuffer(null);c.stopPreview();}catch(RuntimeException ignored){}
@@ -2540,7 +2541,7 @@ public class MainActivity extends Activity {
                 });
                 for(int i=0;i<3;i++)cam.addCallbackBuffer(new byte[size.width*size.height*3/2]);
                 cam.startPreview();
-            }catch(Exception e){release();hint.setText("تعذر فتح الكاميرا. ارجع واختر صورة من الجهاز");}
+            }catch(Exception e){release();hint.setText("تعذر فتح الكاميرا. ارجع واختر صورة من الجهاز");feedback(3,"");}
         }
         com.googlecode.tesseract.android.TessBaseAPI arabic,numeric;
         String readLine(byte[] gray,int w,int h,int[] line,boolean number)throws IOException{
@@ -2579,8 +2580,9 @@ public class MainActivity extends Activity {
                 return raw==null?"":raw.replaceAll("[\\u200e\\u200f\\u202a-\\u202eـ]","").trim();
             }finally{if(large!=small)large.recycle();small.recycle();}
         }
+        int cardLines;
         String[] card(byte[] gray,int w,int h,int left,int top,int width,int height)throws IOException{
-            ArrayList<int[]> lines=CardLines.find(gray,w,h,left,top,width,height);
+            ArrayList<int[]> lines=CardLines.find(gray,w,h,left,top,width,height);cardLines=lines.size();
             String[] known=null;
             int tries=0;
             for(int i=1;i+2<lines.size();i++){
@@ -2625,9 +2627,9 @@ public class MainActivity extends Activity {
                 }
                 if(token!=generation)return;
                 String[] old=prior;prior=d;
-                if(d==null){status(token,SCAN_HINT,null);return;}
-                if(seen.contains(d[2])){status(token,"محفوظة · مرّر للتالية",null);return;}
-                if(!sameTabletVisit(old,d)){status(token,"ثبّت الزيارة "+d[2]+" للتحقق",null);return;}
+                if(d==null){status(token,SCAN_HINT,null,cardLines>=3?4:0,"");return;}
+                if(seen.contains(d[2])){status(token,"محفوظة · مرّر للتالية",null,2,d[2]);return;}
+                if(!sameTabletVisit(old,d)){status(token,"ثبّت الزيارة "+d[2]+" للتحقق",null,5,d[2]);return;}
                 if(!d[1].equals(old[1]))d[1]="";
                 if(!d[4].equals(old[4]))d[4]="";
                 synchronized(DATA){
@@ -2636,7 +2638,7 @@ public class MainActivity extends Activity {
                     JSONArray rows=new JSONArray(prefs.getString("rows","[]"));
                     for(int j=0;j<rows.length();j++){
                         if(d[2].equals(digits(rows.getJSONObject(j).optString("num")))){
-                            seen.add(d[2]);status(token,"محفوظة مسبقًا · مرّر للتالية",null);return;
+                            seen.add(d[2]);status(token,"محفوظة مسبقًا · مرّر للتالية",null,2,d[2]);return;
                         }
                     }
                     rows.put(new JSONObject().put("originalVisitId",java.util.UUID.randomUUID().toString())
@@ -2646,15 +2648,50 @@ public class MainActivity extends Activity {
                     if(token!=generation)return;
                     SharedPreferences.Editor edit=prefs.edit().putString("rows",rows.toString());
                     if(getIntent().getBooleanExtra("linked",false))edit.putBoolean("pending",true);
-                    if(!edit.commit()){status(token,"تعذّر الحفظ",null);return;}
+                    if(!edit.commit()){status(token,"تعذّر الحفظ",null,3,"");return;}
                     seen.add(d[2]);
                 }
-                status(token,"تم الحفظ · مرّر للتالية",d);
+                status(token,"تم الحفظ · مرّر للتالية",d,1,d[2]);
             }catch(Exception|LinkageError|OutOfMemoryError e){
-                prior=null;status(token,"تعذّرت القراءة · أعد فتح الكاميرا",null);
+                prior=null;status(token,"تعذّرت القراءة · أعد فتح الكاميرا",null,3,"");
             }
         }
-        void status(int token,String label,String[] d){
+        android.media.ToneGenerator tones;
+        static final class ScanEvents {
+            int misses,empty;
+            boolean warned;
+            String last="";
+            int next(int event,String id){
+                if(event==0){
+                    misses=0;
+                    if(++empty>=2){last="";warned=false;}
+                    return 0;
+                }
+                empty=0;
+                if(event==1||event==2){
+                    misses=0;warned=false;
+                    boolean repeat=event==2&&last.equals(id);
+                    last=id;
+                    return repeat?0:event;
+                }
+                if(event==5){misses=0;return 0;}
+                if(event==4&&++misses<3)return 0;
+                if(warned)return 0;
+                warned=true;
+                return 3;
+            }
+        }
+        ScanEvents events=new ScanEvents();
+        void feedback(int event,String id){
+            int cue=events.next(event,id);
+            if(cue==0)return;
+            try{
+                if(tones==null)tones=new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC,72);
+                tones.startTone(cue==1?android.media.ToneGenerator.TONE_PROP_ACK:
+                    cue==2?android.media.ToneGenerator.TONE_PROP_BEEP2:android.media.ToneGenerator.TONE_PROP_NACK,350);
+            }catch(RuntimeException ignored){}
+        }
+        void status(int token,String label,String[] d,int event,String id){
             runOnUiThread(()->{
                 if(isDestroyed()||isFinishing())return;
                 if(d!=null){
@@ -2662,7 +2699,7 @@ public class MainActivity extends Activity {
                     summary.setText("✓  "+(++count)+"   ·   "+d[0]+"   ·   "+d[2]+"\n"+d[3]);
                     summary.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
                 }
-                if(token==generation)hint.setText(label);
+                if(active&&token==generation){hint.setText(label);feedback(event,id);}
             });
         }
     }
@@ -3502,10 +3539,18 @@ public class MainActivity extends Activity {
     static final int MAX_DAYS=3;
     int groupPage;
     final ArrayList<View> guarded=new ArrayList<>();
+    static long checkStamp(JSONObject row,java.time.LocalDate fallback){
+        long stamp=executionDay(row);
+        if(stamp>0)return stamp;
+        return noon(java.time.LocalDate.ofEpochDay(row.optLong("primaryDay",fallback.toEpochDay())));
+    }
+    static boolean checkLocked(long stamp,java.time.ZonedDateTime now){
+        return now.isBefore(scheduledDay(stamp).atStartOfDay(RIYADH));
+    }
     void refreshLocks(){
         java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
         for(View view:guarded){
-            boolean disabled=locked((Long)view.getTag(),now);
+            boolean disabled=view instanceof Button?checkLocked((Long)view.getTag(),now):locked((Long)view.getTag(),now);
             view.setEnabled(!disabled);
             if(view instanceof Button)view.setAlpha(disabled?.38f:1f);
         }
@@ -4228,7 +4273,7 @@ public class MainActivity extends Activity {
                     JSONObject item=all.getJSONObject(j);
                     if(!visitKey(item).equals(visitKey(source)))continue;
                     if(item.optLong("modified")!=source.optLong("modified")){message("تم تحديث الزيارة، أعد المحاولة");show(7);return;}
-                    if(state!=null&&date==0&&locked(executionDay(item),java.time.ZonedDateTime.now(RIYADH)))return;
+                    if(state!=null&&date==0&&checkLocked(checkStamp(item,headingDate()),java.time.ZonedDateTime.now(RIYADH)))return;
                     if(state==null)all.put(j,removeFrom(item,3));
                     else{
                         long changed=Math.max(System.currentTimeMillis(),item.optLong("modified")+1);
@@ -4249,7 +4294,7 @@ public class MainActivity extends Activity {
         if(index==1){schedulePicker(target->changeVisit(r,"مجدولة",target));return;}
         String detail=(r.optString("person")+"  "+r.optString("num")).trim();
         boolean cancel=index==2;
-        if(!cancel&&locked(executionDay(r),java.time.ZonedDateTime.now(RIYADH)))return;
+        if(!cancel&&checkLocked(checkStamp(r,headingDate()),java.time.ZonedDateTime.now(RIYADH)))return;
         askVisit(cancel?"هل تم إلغاء الزيارة / تحويلها لآخر / تعذّر الزيارة؟":"تنفيذ الزيارة؟",cancel?"":detail,
             cancel?"نعم":"تنفيذ",cancel?"لا":"رجوع",cancel?ROSE:SEA,
             ()->changeVisit(r,cancel?null:"منفّذة",0));
@@ -4291,7 +4336,7 @@ public class MainActivity extends Activity {
                 }
             };
             button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x21000000),symbol,panel(WHITE,16)));
-            if(i==0&&executionDay(r)>0)guard(button,executionDay(r));
+            if(i==0)guard(button,checkStamp(r,headingDate()));
             gridCell(box,button,widths[i+6]);
         }
     }
