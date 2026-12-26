@@ -2476,7 +2476,7 @@ public class MainActivity extends Activity {
         public void onSurfaceTextureUpdated(SurfaceTexture s){}
         public boolean onSurfaceTextureDestroyed(SurfaceTexture s){release();return true;}
         void release(){
-            generation++;events=new ScanEvents();
+            generation++;
             if(tones!=null){tones.release();tones=null;}
             Camera c=cam;cam=null;
             if(c!=null){
@@ -2541,7 +2541,7 @@ public class MainActivity extends Activity {
                 });
                 for(int i=0;i<3;i++)cam.addCallbackBuffer(new byte[size.width*size.height*3/2]);
                 cam.startPreview();
-            }catch(Exception e){release();hint.setText("تعذر فتح الكاميرا. ارجع واختر صورة من الجهاز");feedback(3,"");}
+            }catch(Exception e){release();hint.setText("تعذر فتح الكاميرا. ارجع واختر صورة من الجهاز");}
         }
         com.googlecode.tesseract.android.TessBaseAPI arabic,numeric;
         String readLine(byte[] gray,int w,int h,int[] line,boolean number)throws IOException{
@@ -2686,11 +2686,11 @@ public class MainActivity extends Activity {
                         if(ratio>100)retryZoomAt=android.os.SystemClock.elapsedRealtime()+6000;
                         adjust(token,100,cardLines>=2);
                     }
-                    status(token,SCAN_HINT,null,cardLines>=3?4:0,"");return;
+                    status(token,SCAN_HINT,null);return;
                 }
                 missCount=0;
-                if(seen.contains(d[2])){status(token,"محفوظة · مرّر للتالية",null,2,d[2]);return;}
-                if(!sameTabletVisit(old,d)){status(token,"ثبّت الزيارة "+d[2]+" للتحقق",null,5,d[2]);return;}
+                if(seen.contains(d[2])){status(token,"محفوظة · مرّر للتالية",null);return;}
+                if(!sameTabletVisit(old,d)){status(token,"ثبّت الزيارة "+d[2]+" للتحقق",null);return;}
                 if(!d[1].equals(old[1]))d[1]="";
                 if(!d[4].equals(old[4]))d[4]="";
                 synchronized(DATA){
@@ -2699,7 +2699,7 @@ public class MainActivity extends Activity {
                     JSONArray rows=new JSONArray(prefs.getString("rows","[]"));
                     for(int j=0;j<rows.length();j++){
                         if(d[2].equals(digits(rows.getJSONObject(j).optString("num")))){
-                            seen.add(d[2]);status(token,"محفوظة مسبقًا · مرّر للتالية",null,2,d[2]);return;
+                            seen.add(d[2]);status(token,"محفوظة مسبقًا · مرّر للتالية",null);return;
                         }
                     }
                     rows.put(new JSONObject().put("originalVisitId",java.util.UUID.randomUUID().toString())
@@ -2709,50 +2709,22 @@ public class MainActivity extends Activity {
                     if(token!=generation)return;
                     SharedPreferences.Editor edit=prefs.edit().putString("rows",rows.toString());
                     if(getIntent().getBooleanExtra("linked",false))edit.putBoolean("pending",true);
-                    if(!edit.commit()){status(token,"تعذّر الحفظ",null,3,"");return;}
+                    if(!edit.commit()){status(token,"تعذّر الحفظ",null);return;}
                     seen.add(d[2]);
                 }
-                status(token,"تم الحفظ · مرّر للتالية",d,1,d[2]);
+                status(token,"تم الحفظ · مرّر للتالية",d);
             }catch(Exception|LinkageError|OutOfMemoryError e){
-                prior=null;status(token,"تعذّرت القراءة · أعد فتح الكاميرا",null,3,"");
+                prior=null;status(token,"تعذّرت القراءة · أعد فتح الكاميرا",null);
             }
         }
         android.media.ToneGenerator tones;
-        static final class ScanEvents {
-            int misses,empty;
-            boolean warned;
-            String last="";
-            int next(int event,String id){
-                if(event==0){
-                    misses=0;
-                    if(++empty>=2){last="";warned=false;}
-                    return 0;
-                }
-                empty=0;
-                if(event==1||event==2){
-                    misses=0;warned=false;
-                    boolean repeat=event==2&&last.equals(id);
-                    last=id;
-                    return repeat?0:event;
-                }
-                if(event==5){misses=0;return 0;}
-                if(event==4&&++misses<3)return 0;
-                if(warned)return 0;
-                warned=true;
-                return 3;
-            }
-        }
-        ScanEvents events=new ScanEvents();
-        void feedback(int event,String id){
-            int cue=events.next(event,id);
-            if(cue==0)return;
+        void playSavedTone(){
             try{
-                if(tones==null)tones=new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC,72);
-                tones.startTone(cue==1?android.media.ToneGenerator.TONE_PROP_ACK:
-                    cue==2?android.media.ToneGenerator.TONE_PROP_BEEP2:android.media.ToneGenerator.TONE_PROP_NACK,350);
+                if(tones==null)tones=new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC,32);
+                tones.startTone(android.media.ToneGenerator.TONE_PROP_ACK,180);
             }catch(RuntimeException ignored){}
         }
-        void status(int token,String label,String[] d,int event,String id){
+        void status(int token,String label,String[] d){
             runOnUiThread(()->{
                 if(isDestroyed()||isFinishing())return;
                 if(d!=null){
@@ -2760,7 +2732,7 @@ public class MainActivity extends Activity {
                     summary.setText("✓  "+(++count)+"   ·   "+d[0]+"   ·   "+d[2]+"\n"+d[3]);
                     summary.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
                 }
-                if(active&&token==generation){hint.setText(label);feedback(event,id);}
+                if(active&&token==generation){hint.setText(label);if(d!=null)playSavedTone();}
             });
         }
     }
