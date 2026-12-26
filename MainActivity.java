@@ -1651,7 +1651,8 @@ public class MainActivity extends Activity {
         d.setContentView(scroll);d.setCanceledOnTouchOutside(true);
         Window w=d.getWindow();w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         w.setDimAmount(.36f);
-        d.setOnShowListener(v->w.setLayout(Math.min(dp(width),getResources().getDisplayMetrics().widthPixels-dp(28)),-2));
+        w.setWindowAnimations(0);
+        w.setLayout(Math.min(dp(width),getResources().getDisplayMetrics().widthPixels-dp(28)),-2);
         return d;
     }
     Button modalKey(String name,int bg,int fg,View.OnClickListener listener){
@@ -1672,7 +1673,7 @@ public class MainActivity extends Activity {
             info.setTextDirection(View.TEXT_DIRECTION_RTL);info.setPadding(dp(5),0,dp(5),dp(4));card.addView(info,-1,-2);
         }
         LinearLayout keys=line();keys.setPadding(0,dp(14),0,0);card.addView(keys,-1,-2);
-        keys.addView(modalKey(yes,tone,WHITE,v->{d.dismiss();apply.run();}),new LinearLayout.LayoutParams(0,dp(48),1));
+        keys.addView(modalKey(yes,tone,WHITE,v->{if(d.isShowing()){d.dismiss();apply.run();}}),new LinearLayout.LayoutParams(0,dp(48),1));
         keys.addView(new View(this),dp(10),1);
         keys.addView(modalKey(no,0xffeeeff8,INK,v->d.dismiss()),new LinearLayout.LayoutParams(0,dp(48),1));
         d.show();
@@ -1694,7 +1695,7 @@ public class MainActivity extends Activity {
         nav.addView(earlier,dp(44),dp(44));nav.addView(caption,new LinearLayout.LayoutParams(0,-1,1));nav.addView(later,dp(44),dp(44));
         LinearLayout grid=column();card.addView(grid,-1,-2);
         LinearLayout bottom=line();bottom.setPadding(0,dp(12),0,0);card.addView(bottom,-1,-2);
-        Button save=modalKey(scheduling?"تأكيد الموعد":"حفظ",PLUM,WHITE,v->{d.dismiss();callback.accept(selected[0]);});
+        Button save=modalKey(scheduling?"تأكيد الموعد":"حفظ",PLUM,WHITE,v->{if(d.isShowing()){d.dismiss();callback.accept(selected[0]);}});
         Button reset=modalKey(scheduling?"اليوم":"تلقائي",0xffeeeaff,PLUM,null);
         Button back=modalKey("إلغاء",0xfff0f1f7,INK,v->d.dismiss());
         for(Button key:new Button[]{save,reset,back}){
@@ -1716,7 +1717,7 @@ public class MainActivity extends Activity {
                 caption.setContentDescription(months?"عرض الأيام":"اختيار الشهر والسنة");
                 if(months){
                     for(int r=0;r<4;r++){
-                        LinearLayout row=line();grid.addView(row,-1,dp(56));
+                        LinearLayout row=line();grid.addView(row,-1,dp(73));
                         for(int j=1;j<=3;j++){
                             java.time.LocalDate target=month[0].withMonth(3*r+j);
                             TextView m=gridText(target.getMonth().getDisplayName(java.time.format.TextStyle.FULL,new Locale("ar")),14,PLUM,false);
@@ -1732,21 +1733,39 @@ public class MainActivity extends Activity {
                     days.addView(gridText(name,12,SLATE,false),new LinearLayout.LayoutParams(0,-1,1));
                 int offset=sundayOffset(month[0]),n=month[0].lengthOfMonth();
                 LinearLayout row=null;
-                for(int pos=0;pos<((n+offset+6)/7)*7;pos++){
+                for(int pos=0;pos<42;pos++){
                     if(pos%7==0){row=line();grid.addView(row,-1,dp(44));}
                     int day=pos-offset+1;
                     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
                     if(day<1||day>n){row.addView(new View(MainActivity.this),lp);continue;}
                     java.time.LocalDate value=month[0].withDayOfMonth(day);
-                    boolean active=value.equals(selected[0]),now=value.equals(today);
-                    TextView cell=gridText(String.valueOf(day),16,active?WHITE:now?SEA:INK,false);
-                    if(active||now){
-                        GradientDrawable bg=panel(active?PLUM:0xffe8faf4,14);
-                        if(now)bg.setStroke(dp(2),active?0xff50ceb0:SEA);
-                        cell.setBackground(new android.graphics.drawable.InsetDrawable(bg,dp(2)));
-                    }
-                    cell.setSelected(active);cell.setContentDescription(value.format(full)+(now?"، اليوم":""));
-                    cell.setOnClickListener(v->{selected[0]=value;draw();});row.addView(cell,lp);
+                    TextView cell=text(String.valueOf(day),16,INK);
+                    cell.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,16);
+                    cell.setTag(value);
+                    mark(cell,value);
+                    cell.setContentDescription(value.format(full)+(value.equals(today)?"، اليوم":""));
+                    cell.setOnClickListener(v->{
+                        if(value.equals(selected[0]))return;
+                        java.time.LocalDate previous=selected[0];
+                        TextView old=grid.findViewWithTag(previous);
+                        selected[0]=value;
+                        if(old!=null)mark(old,previous);
+                        mark(cell,value);
+                        chosen.setText(value.format(full));
+                    });
+                    row.addView(cell,lp);
+                }
+            }
+            void mark(TextView cell,java.time.LocalDate value){
+                boolean active=value.equals(selected[0]),now=value.equals(today);
+                cell.setSelected(active);
+                cell.setTextColor(active?WHITE:now?SEA:INK);
+                if(active||now){
+                    GradientDrawable bg=panel(active?PLUM:0xffe8faf4,14);
+                    if(now)bg.setStroke(dp(2),active?0xff50ceb0:SEA);
+                    cell.setBackground(new android.graphics.drawable.InsetDrawable(bg,dp(2)));
+                }else{
+                    cell.setBackground(null);
                 }
             }
         }
