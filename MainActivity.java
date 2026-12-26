@@ -1499,71 +1499,130 @@ public class MainActivity extends Activity {
     void previewReport(java.time.LocalDate day,List<JSONObject> visits,boolean monthly,boolean fullMonth){
         previewReport(day,visits,monthly,fullMonth,false);
     }
+    final class ReportSurface extends View {
+        final ScaleGestureDetector pinch;
+        final Paint paint=new Paint(Paint.FILTER_BITMAP_FLAG);
+        final RectF pageRect=new RectF();
+        final java.util.concurrent.ExecutorService worker=java.util.concurrent.Executors.newSingleThreadExecutor();
+        android.graphics.pdf.PdfRenderer reader;
+        Bitmap base,detail;
+        float zoom=1, left,top,ratio=1,anchorX,anchorY,dragX,dragY;
+        int index,count;
+        volatile int revision;
+        volatile boolean closed;
+        final Runnable sharpen=this::renderDetail;
+        ReportSurface(){
+            super(MainActivity.this);
+            setBackgroundColor(0xffe9edf6);
+            setContentDescription("صفحة التقرير، باعد بين إصبعين للتكبير وقرّبهما للتصغير");
+            pinch=new ScaleGestureDetector(getContext(),new ScaleGestureDetector.SimpleOnScaleGestureListener(){
+                @Override public boolean onScaleBegin(ScaleGestureDetector d){
+                    anchorX=d.getFocusX();anchorY=d.getFocusY();return base!=null;
+                }
+                @Override public boolean onScale(ScaleGestureDetector d){
+                    float next=Math.max(1f,Math.min(6f,zoom*d.getScaleFactor()));
+                    float x=d.getFocusX(),y=d.getFocusY();
+                    left=x-(anchorX-left)*(next/zoom);top=y-(anchorY-top)*(next/zoom);
+                    zoom=next;anchorX=x;anchorY=y;position();return true;
+                }
+            });
+            pinch.setQuickScaleEnabled(false);pinch.setStylusScaleEnabled(false);
+        }
+        void position(){
+            float width=getWidth()*zoom,height=width*ratio;
+            left=Math.max(getWidth()-width,Math.min(0,left));
+            top=height<=getHeight()?(getHeight()-height)/2f:Math.max(getHeight()-height,Math.min(0,top));
+            pageRect.set(left,top,left+width,top+height);
+            revision++;detail=null;removeCallbacks(sharpen);invalidate();
+        }
+        @Override protected void onSizeChanged(int w,int h,int ow,int oh){
+            super.onSizeChanged(w,h,ow,oh);zoom=1;top=left=0;position();
+        }
+        @Override public boolean onTouchEvent(MotionEvent e){
+            if(base==null||closed)return true;
+            int action=e.getActionMasked();
+            pinch.onTouchEvent(e);
+            if(action==MotionEvent.ACTION_DOWN)removeCallbacks(sharpen);
+            if(action==MotionEvent.ACTION_MOVE&&e.getPointerCount()==1&&!pinch.isInProgress()){
+                left+=e.getX()-dragX;top+=e.getY()-dragY;position();
+            }
+            int i=action==MotionEvent.ACTION_POINTER_UP&&e.getActionIndex()==0?1:0;
+            dragX=e.getX(i);dragY=e.getY(i);
+            if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL){
+                removeCallbacks(sharpen);postDelayed(sharpen,100);
+            }
+            return true;
+        }
+        @Override protected void onDraw(Canvas c){
+            super.onDraw(c);
+            if(base!=null)c.drawBitmap(base,null,pageRect,paint);
+            if(detail!=null)c.drawBitmap(detail,null,new Rect(0,0,getWidth(),getHeight()),paint);
+        }
+        void renderDetail(){
+            if(closed||base==null||pageRect.width()<=base.getWidth()||getHeight()==0)return;
+            final int token=revision,p=index,w=getWidth(),h=getHeight();
+            final RectF dest=new RectF(pageRect);
+            worker.execute(()->{
+                if(closed||token!=revision)return;
+                try(android.graphics.pdf.PdfRenderer.Page sheet=reader.openPage(p)){
+                    float q=Math.min(1f,(float)Math.sqrt(3600000d/((double)w*h)));
+                    Bitmap tile=Bitmap.createBitmap(Math.max(1,Math.round(w*q)),Math.max(1,Math.round(h*q)),Bitmap.Config.ARGB_8888);
+                    android.graphics.Matrix matrix=new android.graphics.Matrix();
+                    matrix.setScale(dest.width()*q/sheet.getWidth(),dest.height()*q/sheet.getHeight());
+                    matrix.postTranslate(dest.left*q,dest.top*q);
+                    sheet.render(tile,null,matrix,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                    runOnUiThread(()->{if(!closed&&token==revision){detail=tile;invalidate();}else tile.recycle();});
+                }catch(Exception|OutOfMemoryError unavailable){/* The base page remains visible. */}
+            });
+        }
+        void load(int target,Runnable ready,Runnable failed){
+            removeCallbacks(sharpen);revision++;base=detail=null;invalidate();
+            int pixels=Math.min(1600,Math.max(1000,getWidth()));
+            worker.execute(()->{
+                if(closed)return;
+                try(android.graphics.pdf.PdfRenderer.Page sheet=reader.openPage(target)){
+                    float aspect=(float)sheet.getHeight()/sheet.getWidth();
+                    Bitmap bitmap=Bitmap.createBitmap(pixels,Math.round(pixels*aspect),Bitmap.Config.ARGB_8888);
+                    bitmap.eraseColor(WHITE);
+                    sheet.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                    int total=reader.getPageCount();
+                    runOnUiThread(()->{
+                        if(closed){bitmap.recycle();return;}
+                        count=total;index=target;ratio=aspect;base=bitmap;zoom=1;left=top=0;position();ready.run();
+                    });
+                }catch(Exception|OutOfMemoryError error){runOnUiThread(failed);}
+            });
+        }
+        void release(){
+            closed=true;removeCallbacks(sharpen);base=detail=null;
+            worker.execute(()->{if(reader!=null)reader.close();});worker.shutdown();
+        }
+    }
     void previewReport(java.time.LocalDate day,List<JSONObject> visits,boolean monthly,boolean fullMonth,boolean archive){
         android.app.Dialog dialog=new android.app.Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box=column();box.setPadding(dp(8),dp(8),dp(8),dp(8));
         box.setBackground(frost(18));
         TextView label=text("جارٍ إعداد PDF",15,INK);box.addView(label,-1,dp(40));
-        class PdfView extends ImageView {
-            final android.graphics.Matrix transform=new android.graphics.Matrix();
-            float scale=1,x,y,lastX,lastY,span;
-            PdfView(){super(MainActivity.this);setScaleType(ScaleType.MATRIX);}
-            void updateMatrix(){
-                if(getDrawable()==null||getWidth()==0)return;
-                float w=getWidth()*scale;
-                float factor=w/getDrawable().getIntrinsicWidth(),h=factor*getDrawable().getIntrinsicHeight();
-                x=Math.min(0,Math.max(getWidth()-w,x));
-                y=h<=getHeight()?(getHeight()-h)/2f:Math.min(0,Math.max(getHeight()-h,y));
-                transform.setScale(factor,factor);transform.postTranslate(x,y);setImageMatrix(transform);
-            }
-            void showPage(Bitmap bitmap){
-                setImageBitmap(bitmap);scale=1;x=y=span=0;updateMatrix();
-            }
-            @Override protected void onSizeChanged(int w,int h,int oldW,int oldH){
-                super.onSizeChanged(w,h,oldW,oldH);updateMatrix();
-            }
-            @Override public boolean onTouchEvent(MotionEvent e){
-                int action=e.getActionMasked();
-                if(action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_UP){span=0;return true;}
-                int skip=action==MotionEvent.ACTION_POINTER_UP?e.getActionIndex():-1;
-                int first=skip==0?1:0,second=first+1;
-                if(second==skip)second++;
-                float fx=e.getX(first),fy=e.getY(first),dist=0;
-                if(second<e.getPointerCount()){
-                    float dx=e.getX(second)-fx,dy=e.getY(second)-fy;
-                    fx+=dx/2;fy+=dy/2;dist=(float)Math.hypot(dx,dy);
-                }
-                if(action==MotionEvent.ACTION_MOVE&&getDrawable()!=null){
-                    float next=span>dp(8)&&dist>dp(8)?Math.max(1f,Math.min(5f,scale*dist/span)):scale;
-                    x=fx-(lastX-x)*next/scale;y=fy-(lastY-y)*next/scale;
-                    scale=next;updateMatrix();
-                }
-                lastX=fx;lastY=fy;span=dist;return true;
-            }
-        }
-        PdfView image=new PdfView();
+        ReportSurface image=new ReportSurface();
         box.addView(image,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout bar=line();
-        android.graphics.pdf.PdfRenderer[] reader={null};int[] page={0};
         Button prev=action("السابق",0xffe9e3ff,INK,null),next=action("التالي",0xffe9e3ff,INK,null);
-        Runnable render=()->{
-            if(reader[0]==null)return;
-            try(android.graphics.pdf.PdfRenderer.Page sheet=reader[0].openPage(page[0])){
-                int pixels=Math.min(2200,Math.max(1600,image.getWidth()*2));
-                Bitmap bitmap=Bitmap.createBitmap(pixels,pixels*sheet.getHeight()/sheet.getWidth(),Bitmap.Config.ARGB_8888);
-                bitmap.eraseColor(WHITE);sheet.render(bitmap,null,null,android.graphics.pdf.PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
-                image.showPage(bitmap);
-                label.setText("PDF   "+(page[0]+1)+" / "+reader[0].getPageCount()+"   ·   قرّب أو باعد بين إصبعين");
-                if(archive&&reader[0].getPageCount()==1){prev.setVisibility(View.GONE);next.setVisibility(View.GONE);}
-                prev.setEnabled(page[0]>0);next.setEnabled(page[0]+1<reader[0].getPageCount());
+        prev.setVisibility(View.GONE);next.setVisibility(View.GONE);
+        Runnable failed=()->{if(dialog.isShowing()){dialog.dismiss();message("تعذّر عرض التقرير");}};
+        java.util.function.IntConsumer go=target->{
+            if(image.closed)return;
+            prev.setEnabled(false);next.setEnabled(false);
+            label.setText("جارٍ عرض الصفحة");
+            image.load(target,()->{
+                label.setText("PDF   "+(image.index+1)+" / "+image.count+"   ·   التكبير والتصغير بإصبعين");
+                if(image.count>1){prev.setVisibility(View.VISIBLE);next.setVisibility(View.VISIBLE);}
+                prev.setEnabled(image.index>0);next.setEnabled(image.index+1<image.count);
                 prev.setAlpha(prev.isEnabled()?1f:.4f);next.setAlpha(next.isEnabled()?1f:.4f);
-            }catch(Exception error){dialog.dismiss();message("تعذّر عرض الصفحة");}
+            },failed);
         };
-        prev.setEnabled(false);next.setEnabled(false);
-        prev.setOnClickListener(v->{page[0]--;render.run();});
-        next.setOnClickListener(v->{page[0]++;render.run();});
-
+        prev.setOnClickListener(v->go.accept(image.index-1));
+        next.setOnClickListener(v->go.accept(image.index+1));
         for(Button b:new Button[]{prev,next,action("إغلاق",0xff493cc0,WHITE,v->dialog.dismiss())}){
             b.setTextSize(14);bar.addView(b,new LinearLayout.LayoutParams(0,dp(48),1));
         }
@@ -1574,9 +1633,9 @@ public class MainActivity extends Activity {
             }),new LinearLayout.LayoutParams(0,dp(48),1));
         }
         box.addView(bar,-1,-2);
-        dialog.setContentView(box);dialog.setOnDismissListener(d->{if(reader[0]!=null)reader[0].close();reader[0]=null;image.setImageDrawable(null);});
+        dialog.setContentView(box);dialog.setOnDismissListener(d->image.release());
         dialog.show();dialog.getWindow().setLayout(-1,-1);
-        BACKUP.execute(()->{
+        image.worker.execute(()->{
             File file=null;
             try{
                 file=File.createTempFile("day-",".pdf",getCacheDir());
@@ -1586,10 +1645,10 @@ public class MainActivity extends Activity {
                 android.graphics.pdf.PdfRenderer result;
                 try{result=new android.graphics.pdf.PdfRenderer(fd);}catch(Exception ex){fd.close();throw ex;}
                 runOnUiThread(()->{
-                    if(!dialog.isShowing()||isDestroyed()||screen!=(monthly?6:5)){result.close();return;}
-                    reader[0]=result;image.post(render);
+                    if(image.closed||!dialog.isShowing()||isDestroyed()||screen!=(monthly?6:5)){result.close();return;}
+                    image.reader=result;go.accept(0);
                 });
-            }catch(Exception error){runOnUiThread(()->{if(dialog.isShowing()){dialog.dismiss();message("تعذّر عرض التقرير");}});}
+            }catch(Exception|OutOfMemoryError error){runOnUiThread(failed);}
             finally{if(file!=null)file.delete();}
         });
     }
