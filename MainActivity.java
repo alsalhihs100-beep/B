@@ -2720,8 +2720,8 @@ public class MainActivity extends Activity {
         android.media.ToneGenerator tones;
         void playSavedTone(){
             try{
-                if(tones==null)tones=new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC,32);
-                tones.startTone(android.media.ToneGenerator.TONE_PROP_ACK,180);
+                if(tones==null)tones=new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC,85);
+                tones.startTone(android.media.ToneGenerator.TONE_PROP_ACK,350);
             }catch(RuntimeException ignored){}
         }
         void status(int token,String label,String[] d){
