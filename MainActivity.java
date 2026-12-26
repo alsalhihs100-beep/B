@@ -2374,10 +2374,9 @@ public class MainActivity extends Activity {
         FrameLayout stage,frame;
         TextView hint,summary;
         static final String SCAN_HINT="الرجاء إظهار الاسم ورقم الزيارة ورقم الجوال معًا";
-        Button pause;
         volatile boolean busy;
         volatile int generation;
-        boolean active,paused;
+        boolean active;
         long last;
         int count;
         String[] prior;
@@ -2447,15 +2446,8 @@ public class MainActivity extends Activity {
             root.addView(summary,-1,px(68));
             LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER);
             Button close=key("إنهاء",NIGHT,0xff71f1d4);close.setOnClickListener(v->finish());
-            pause=key("إيقاف مؤقت",WHITE,0xff283958);
-            pause.setOnClickListener(v->{
-                paused=!paused;pause.setText(paused?"متابعة":"إيقاف مؤقت");
-                if(paused){release();hint.setText("المسح متوقف");}else open();
-            });
             bar.setPadding(px(16),0,px(16),px(14));
-            bar.addView(close,new LinearLayout.LayoutParams(0,px(50),1));
-            bar.addView(new View(this),px(10),1);
-            bar.addView(pause,new LinearLayout.LayoutParams(0,px(50),1));
+            bar.addView(close,new LinearLayout.LayoutParams(px(164),px(50)));
             root.addView(bar,-1,-2);setContentView(root);
         }
         void focus(){
@@ -2501,7 +2493,7 @@ public class MainActivity extends Activity {
             return best;
         }
         void open(){
-            if(paused||cam!=null||!active||!preview.isAvailable())return;
+            if(cam!=null||!active||!preview.isAvailable())return;
             try{
                 Camera.CameraInfo info=new Camera.CameraInfo();int id=0;
                 for(;id<Camera.getNumberOfCameras();id++){
