@@ -138,7 +138,6 @@ public class MainActivity extends Activity {
     String displayedVisits;
     void show(int page){
         editingToday=null;todayReport=null;
-        if(page!=5||screen!=5)chosenWeek=null;
         boolean refreshingVisits=screen==7&&page==7;
         displayedVisits=null;
         remember();
@@ -1425,7 +1424,7 @@ public class MainActivity extends Activity {
         List<Integer> indices=new ArrayList<>();
         for(int i=0;i<all.length();i++){
             JSONObject row=all.getJSONObject(i);
-            if(monthly?!belongs(row,2,now):!(belongs(row,1,now)||canTransfer(row,now)))continue;
+            if(!belongs(row,monthly?2:1,now))continue;
             java.time.LocalDate date=scheduledDay(completed(row));
             if(!day.equals(monthly?sunday(date):date))continue;
             Long version=expected.remove(visitKey(row));
@@ -1569,64 +1568,29 @@ public class MainActivity extends Activity {
         if(todayReport==null||todayReport.isEmpty()){message("لا توجد زيارات");return false;}
         return true;
     }
-    static boolean canTransfer(JSONObject item,java.time.ZonedDateTime now){
-        return belongs(item,2,now)&&!removedFrom(item,1)&&!item.has("sentToMonth")&&!belongs(item,0,now);
-    }
-    java.time.LocalDate chosenWeek;
     void confirmTransfer(){
         if(screen!=5||!readyReport())return;
         List<JSONObject> selected=todayReport;
         java.time.LocalDate month=reportDay;
-        java.time.LocalDate start=chosenWeek==null?sunday(month):chosenWeek;
         new android.app.AlertDialog.Builder(this).setMessage("هل تريد أن تنقل البيانات؟")
             .setNegativeButton("لا",null).setPositiveButton("نعم",(d,i)->{
                 if(screen!=5||selected!=todayReport){message("تغيّرت القائمة، راجعها قبل النقل");return;}
-                transferWeek(start,month,selected);
+                transferWeek(month,selected);
             }).show();
     }
-    void chooseTransferWeek(){
-        java.time.ZonedDateTime now=reportClock();
-        java.time.LocalDate month=now.toLocalDate();
-        List<JSONObject> available=new ArrayList<>();
-        try{
-            JSONArray all=rows();
-            for(int i=0;i<all.length();i++){
-                JSONObject item=all.getJSONObject(i);
-                if(canTransfer(item,now)||belongs(item,1,now))available.add(item);
-            }
-        }catch(JSONException e){message("تعذّر قراءة الزيارات");return;}
-        if(available.isEmpty()){message("لا توجد أسابيع متاحة للنقل");return;}
-        Map<java.time.LocalDate,List<JSONObject>> groups=monthGroups(available);
-        List<java.time.LocalDate> starts=new ArrayList<>(groups.keySet());
-        String[] options=new String[starts.size()];
-        java.time.format.DateTimeFormatter fmt=java.time.format.DateTimeFormatter.ofPattern("dd-MM",Locale.US);
-        for(int i=0;i<starts.size();i++){
-            java.time.LocalDate start=starts.get(i);
-            java.time.LocalDate[] span=monthRange(start,month);
-            options[i]="الأسبوع "+weekOrdinal(start,month)+"   "+span[0].format(fmt)+" إلى "+span[1].format(fmt)+"   ("+groups.get(start).size()+")";
-        }
-        new android.app.AlertDialog.Builder(this).setTitle("اختر الأسبوع").setItems(options,(dialog,index)->{
-            java.time.LocalDate start=starts.get(index);
-            if(screen==5){chosenWeek=start;show(5);}
-        }).show();
-    }
-    static boolean inDisplayedWeek(JSONObject item,java.time.ZonedDateTime now,java.time.LocalDate start){
-        if(start.equals(sunday(now.toLocalDate())))return belongs(item,1,now);
-        return canTransfer(item,now)&&start.equals(sunday(scheduledDay(completed(item))));
-    }
-    void transferWeek(java.time.LocalDate start,java.time.LocalDate month,List<JSONObject> selected){
+    void transferWeek(java.time.LocalDate month,List<JSONObject> selected){
         if(screen!=5)return;
         synchronized(DATA){
             try{
                 JSONArray all=rows();
                 java.time.ZonedDateTime now=reportClock();
-                if(!java.time.YearMonth.from(now).equals(java.time.YearMonth.from(month))){show(5);return;}
+                if(!sunday(now.toLocalDate()).equals(sunday(month))){show(5);message("تغيّر الأسبوع، راجع القائمة");return;}
                 Map<String,Long> expected=new HashMap<>();
                 for(JSONObject row:selected)expected.put(visitKey(row),row.optLong("modified"));
                 List<JSONObject> matches=new ArrayList<>();
                 for(int i=0;i<all.length();i++){
                     JSONObject item=all.getJSONObject(i);
-                    if(!inDisplayedWeek(item,now,start))continue;
+                    if(!belongs(item,1,now))continue;
                     if(removedFrom(item,2)){message("استرجع الزيارات المحذوفة من الشهر قبل نقل الأسبوع كاملًا");return;}
                     Long version=expected.remove(visitKey(item));
                     if(version==null||version!=item.optLong("modified")){show(5);message("تغيرت القائمة، راجعها قبل النقل");return;}
@@ -1839,18 +1803,7 @@ public class MainActivity extends Activity {
             JSONArray all=rows(); int count=0;
             if(period>=0&&period<=2){
                 List<JSONObject> today=new ArrayList<>();
-                if(period==1){
-                    java.time.LocalDate date=now.toLocalDate();
-                    if(chosenWeek!=null&&(chosenWeek.isBefore(sunday(date.withDayOfMonth(1)))||chosenWeek.isAfter(sunday(date))))chosenWeek=null;
-                    java.time.LocalDate start=chosenWeek==null?sunday(date):chosenWeek;
-                    add(action("الأسبوع "+weekOrdinal(start,date)+"  ▾",0xffe9e3ff,0xff542bad,v->chooseTransferWeek()),44,8);
-                }
-                for(int i=0;i<all.length();i++){
-                    JSONObject item=all.getJSONObject(i);
-                    if(period==1&&chosenWeek!=null&&!chosenWeek.equals(sunday(now.toLocalDate()))){
-                        if(inDisplayedWeek(item,now,chosenWeek))today.add(item);
-                    }else if(belongs(item,period,now))today.add(item);
-                }
+                for(int i=0;i<all.length();i++)if(belongs(all.getJSONObject(i),period,now))today.add(all.getJSONObject(i));
                 todayReport=today;reportDay=now.toLocalDate();
                 if(!today.isEmpty()){
                     today.sort((a,b)->Long.compare(completed(b),completed(a)));
