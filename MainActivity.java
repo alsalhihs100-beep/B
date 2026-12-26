@@ -1360,11 +1360,10 @@ public class MainActivity extends Activity {
         java.time.LocalDate today=now.withZoneSameInstant(RIYADH).toLocalDate();
         if(date.isAfter(today))return false;
         if(period==2)return java.time.YearMonth.from(date).equals(java.time.YearMonth.from(today));
-        if(row.has("sentToMonth"))return false;
         boolean sent=row.optBoolean("sentToWeek",false)||
             !now.withZoneSameInstant(RIYADH).toLocalTime().isBefore(java.time.LocalTime.of(23,58));
         if(period==0)return date.equals(today)&&!sent;
-        return period==1&&!date.isBefore(sunday(today))&&(date.isBefore(today)||sent);
+        return period==1&&!row.has("sentToMonth")&&!date.isBefore(sunday(today));
     }
     int total(int period){
         java.time.ZonedDateTime now=reportClock();
@@ -1877,7 +1876,7 @@ public class MainActivity extends Activity {
             item.put("trashRev2",revision+1).put("removedPeriods",mask);
             if(mask==0)item.remove("trashTime");
         }
-        item.put("completedAt",stamp).put("sentToWeek",true)
+        item.put("completedAt",stamp)
             .put("sentToMonth",scheduledDay(stamp).toEpochDay())
             .put("modified",Math.max(now.toInstant().toEpochMilli(),item.optLong("modified")+1));
     }
