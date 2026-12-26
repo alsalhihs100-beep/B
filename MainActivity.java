@@ -1300,7 +1300,7 @@ public class MainActivity extends Activity {
     List<JSONObject> todayReport,pendingReport;
     java.time.LocalDate reportDay,pendingDay;
     static Map<java.time.LocalDate,List<JSONObject>> weekGroups(List<JSONObject> rows){
-        Map<java.time.LocalDate,List<JSONObject>> groups=new TreeMap<>(Collections.reverseOrder());
+        Map<java.time.LocalDate,List<JSONObject>> groups=new TreeMap<>();
         for(JSONObject row:rows){
             java.time.LocalDate day=java.time.Instant.ofEpochMilli(completed(row)).atZone(RIYADH).toLocalDate();
             groups.computeIfAbsent(day,k->new ArrayList<>()).add(row);
