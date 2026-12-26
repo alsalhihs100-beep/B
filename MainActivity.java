@@ -1029,7 +1029,17 @@ public class MainActivity extends Activity {
             String key=visitKey(v);
             Integer pos=positions.get(key);
             if(pos==null||arr==local){positions.put(key,joined.length());joined.put(v);}
-            else if(v.has("deletedId")||(!joined.getJSONObject(pos).has("deletedId")&&v.optLong("modified")>joined.getJSONObject(pos).optLong("modified")))joined.put(pos,v);
+            else{
+                JSONObject prior=joined.getJSONObject(pos);
+                if(v.has("deletedId"))joined.put(pos,v);
+                else if(!prior.has("deletedId")){
+                    JSONObject winner=v.optLong("modified")>prior.optLong("modified")?v:prior;
+                    int removed=v.optInt("removedPeriods",0)|prior.optInt("removedPeriods",0);
+                    if(removed!=winner.optInt("removedPeriods",0))
+                        winner=new JSONObject(winner.toString()).put("removedPeriods",removed);
+                    joined.put(pos,winner);
+                }
+            }
         }
         return joined;
     }
@@ -1188,7 +1198,14 @@ public class MainActivity extends Activity {
     static long completed(JSONObject row){
         return "منفّذة".equals(row.optString("state"))?row.optLong("completedAt",row.optLong("modified",row.optLong("time"))):0;
     }
+    static boolean removedFrom(JSONObject row,int period){
+        return (row.optInt("removedPeriods",0)&(1<<period))!=0;
+    }
+    static JSONObject removeFrom(JSONObject row,int period)throws JSONException{
+        return new JSONObject(row.toString()).put("removedPeriods",row.optInt("removedPeriods",0)|(1<<period));
+    }
     static boolean belongs(JSONObject row,int period,java.time.ZonedDateTime now){
+        if(removedFrom(row,period))return false;
         long stamp=completed(row);
         if(stamp<=0)return false;
         java.time.LocalDate date=java.time.Instant.ofEpochMilli(stamp).atZone(RIYADH).toLocalDate();
@@ -1273,7 +1290,7 @@ public class MainActivity extends Activity {
             Button remove=action("حذف",0xffffe5f0,0xffac184d,v->{
                 new android.app.AlertDialog.Builder(this)
                     .setTitle("حذف زيارات "+(monthly?"الأسبوع ":"")+values[0]+" "+values[1]+"؟")
-                    .setMessage("عدد الزيارات المحددة "+visits.size()+(monthly?"\nسيتم حذفها من جميع السجلات. لا يمكن التراجع عن الحذف.":"\nسيتم حذفها من السجل الشهري أيضًا. لا يمكن التراجع عن الحذف."))
+                    .setMessage("عدد الزيارات المحددة "+visits.size()+(monthly?"\nسيتم حذفها من زيارات الشهر فقط.":"\nسيتم حذفها من زيارات الأسبوع فقط."))
                     .setNegativeButton("إلغاء",null)
                     .setPositiveButton("حذف",(d,i)->deleteWeekDay(day,visits,monthly)).show();
             });
@@ -1304,7 +1321,7 @@ public class MainActivity extends Activity {
             indices.add(i);
         }
         if(!expected.isEmpty())return false;
-        for(int i:indices)all.put(i,new JSONObject().put("deletedId",visitKey(all.getJSONObject(i))));
+        for(int i:indices)all.put(i,removeFrom(all.getJSONObject(i),monthly?2:1));
         return true;
     }
     void deleteWeekDay(java.time.LocalDate day,List<JSONObject> selected,boolean monthly){
@@ -1407,8 +1424,10 @@ public class MainActivity extends Activity {
         Button transfer=action(target,0xff493cc0,WHITE,v->{
             if(!readyReport())return;
             List<JSONObject> selected=todayReport;
+            int excluded=0;
+            for(JSONObject item:selected)if(removedFrom(item,weekly?2:1))excluded++;
             new android.app.AlertDialog.Builder(this).setTitle(target+"؟")
-                .setMessage("سيتم نقل جميع الزيارات الظاهرة وعددها "+selected.size()+" مع الاحتفاظ بتاريخ التنفيذ.")
+                .setMessage("عدد الزيارات التي ستُنقل "+(selected.size()-excluded)+" مع الاحتفاظ بتاريخ التنفيذ."+(excluded==0?"":"\nستبقى هنا "+excluded+" زيارة حُذفت من السجل المطلوب."))
                 .setNegativeButton("رجوع",null).setPositiveButton("نقل",(d,i)->transferReport(selected,weekly)).show();
         });
         transfer.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
@@ -1445,16 +1464,18 @@ public class MainActivity extends Activity {
                 java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
                 Map<String,Long> expected=new HashMap<>();
                 for(JSONObject row:selected)expected.put(visitKey(row),row.optLong("modified"));
-                int moved=0;
+                int moved=0,skipped=0;
                 for(int i=0;i<all.length();i++){
                     JSONObject item=all.getJSONObject(i);
                     if(!belongs(item,weekly?1:0,now))continue;
                     Long version=expected.remove(visitKey(item));
                     if(version==null||version!=item.optLong("modified")){show(origin);message("تغيرت القائمة، راجعها قبل النقل");return;}
+                    if(removedFrom(item,weekly?2:1)){skipped++;continue;}
                     moveCompleted(item,now.toInstant().toEpochMilli(),weekly);moved++;
                 }
-                if(moved!=selected.size()){show(origin);message("تغيرت القائمة، أعد المحاولة");return;}
-                if(persist(all)){show(origin+1);message(weekly?"تم نقل الزيارات إلى الشهر":"تم نقل الزيارات إلى الأسبوع");}
+                if(moved+skipped!=selected.size()){show(origin);message("تغيرت القائمة، أعد المحاولة");return;}
+                if(moved==0){message("الزيارات محذوفة من السجل المطلوب وبقيت هنا");return;}
+                if(persist(all)){show(origin+1);message(skipped>0?"تم نقل "+moved+" وبقيت "+skipped+" محذوفة من الوجهة":weekly?"تم نقل الزيارات إلى الشهر":"تم نقل الزيارات إلى الأسبوع");}
                 else message("تعذّر حفظ النقل");
             }catch(JSONException e){message("تعذّر نقل الزيارات");}
         }
@@ -1533,7 +1554,7 @@ public class MainActivity extends Activity {
     Button editingToday;
     static JSONObject todayUpdate(JSONObject row,String[] fields,long now)throws JSONException{
         String id=visitKey(row);
-        if(fields==null)return new JSONObject().put("deletedId",id);
+        if(fields==null)return removeFrom(row,0);
         long done=completed(row);
         JSONObject copy=new JSONObject(row.toString());
         return copy.put("originalVisitId",id).put("completedAt",done)
@@ -1644,7 +1665,7 @@ public class MainActivity extends Activity {
             });
             remove.setOnClickListener(v->{
                 if(editingToday!=null&&editingToday!=edit){message("احفظ التعديل الحالي أولًا");return;}
-                new android.app.AlertDialog.Builder(this).setTitle("حذف الزيارة؟")
+                new android.app.AlertDialog.Builder(this).setTitle("حذف الزيارة من زيارات اليوم فقط؟")
                     .setMessage(values[0]+"  "+values[3]).setNegativeButton("رجوع",null)
                     .setPositiveButton("حذف",(d,i)->commitToday(item,null)).show();
             });
