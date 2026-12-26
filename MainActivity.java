@@ -138,6 +138,7 @@ public class MainActivity extends Activity {
     String displayedVisits;
     void show(int page){
         editingToday=null;todayReport=null;
+        if(page!=5||screen!=5)chosenWeek=null;
         boolean refreshingVisits=screen==7&&page==7;
         displayedVisits=null;
         remember();
@@ -1259,6 +1260,7 @@ public class MainActivity extends Activity {
             String[] names={"person","city","num","phone"};
             for(int i=0;i<4;i++)row.put(names[i],fields[i].getText().toString().trim());
             row.put("num",localNumber(row.optString("num"),false));row.put("phone",localNumber(row.optString("phone"),true));
+            row.put("originalVisitId",java.util.UUID.randomUUID().toString());
             row.put("program",plans[choice]); row.put("time",System.currentTimeMillis());
             row.put("primaryDay",headingDate().toEpochDay());
             all.put(row);
@@ -1423,7 +1425,7 @@ public class MainActivity extends Activity {
         List<Integer> indices=new ArrayList<>();
         for(int i=0;i<all.length();i++){
             JSONObject row=all.getJSONObject(i);
-            if(!belongs(row,monthly?2:1,now))continue;
+            if(monthly?!belongs(row,2,now):!(belongs(row,1,now)||canTransfer(row,now)))continue;
             java.time.LocalDate date=scheduledDay(completed(row));
             if(!day.equals(monthly?sunday(date):date))continue;
             Long version=expected.remove(visitKey(row));
@@ -1547,13 +1549,15 @@ public class MainActivity extends Activity {
         income.setGravity(Gravity.CENTER);
         income.setMaxLines(1);
         income.setAutoSizeTextTypeUniformWithConfiguration(11,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        int bottom=weekly||monthly&&!todayReport.isEmpty()?82:10;
+        int bottom=(weekly||monthly)&&!todayReport.isEmpty()?82:10;
         FrameLayout.LayoutParams summary=new FrameLayout.LayoutParams(-1,dp(44),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
         summary.setMargins(dp(12),0,dp(12),dp(bottom));root.addView(income,summary);
         ((FrameLayout.LayoutParams)scroll.getLayoutParams()).bottomMargin=dp(bottom+48);
         if(bottom==10)return;
         LinearLayout bar=line();bar.setBackground(frost(22));bar.setPadding(dp(8),dp(8),dp(8),dp(8));
-        if(weekly)bar.addView(action("نقل إلى الزيارات الشهرية",0xff493cc0,WHITE,v->chooseTransferWeek()),-1,-1);
+        if(weekly){
+            bar.addView(action("نقل إلى الزيارات الشهرية",0xff493cc0,WHITE,v->confirmTransfer()),-1,-1);
+        }
         else bar.addView(action("PDF",0xffe6e0ff,0xff46279d,v->{
             if(readyReport())previewReport(reportDay,todayReport,true,true);
         }),-1,-1);
@@ -1568,6 +1572,18 @@ public class MainActivity extends Activity {
     static boolean canTransfer(JSONObject item,java.time.ZonedDateTime now){
         return belongs(item,2,now)&&!removedFrom(item,1)&&!item.has("sentToMonth")&&!belongs(item,0,now);
     }
+    java.time.LocalDate chosenWeek;
+    void confirmTransfer(){
+        if(screen!=5||!readyReport())return;
+        List<JSONObject> selected=todayReport;
+        java.time.LocalDate month=reportDay;
+        java.time.LocalDate start=chosenWeek==null?sunday(month):chosenWeek;
+        new android.app.AlertDialog.Builder(this).setMessage("هل تريد أن تنقل البيانات؟")
+            .setNegativeButton("لا",null).setPositiveButton("نعم",(d,i)->{
+                if(screen!=5||selected!=todayReport){message("تغيّرت القائمة، راجعها قبل النقل");return;}
+                transferWeek(start,month,selected);
+            }).show();
+    }
     void chooseTransferWeek(){
         java.time.ZonedDateTime now=reportClock();
         java.time.LocalDate month=now.toLocalDate();
@@ -1576,7 +1592,7 @@ public class MainActivity extends Activity {
             JSONArray all=rows();
             for(int i=0;i<all.length();i++){
                 JSONObject item=all.getJSONObject(i);
-                if(canTransfer(item,now))available.add(item);
+                if(canTransfer(item,now)||belongs(item,1,now))available.add(item);
             }
         }catch(JSONException e){message("تعذّر قراءة الزيارات");return;}
         if(available.isEmpty()){message("لا توجد أسابيع متاحة للنقل");return;}
@@ -1591,10 +1607,12 @@ public class MainActivity extends Activity {
         }
         new android.app.AlertDialog.Builder(this).setTitle("اختر الأسبوع").setItems(options,(dialog,index)->{
             java.time.LocalDate start=starts.get(index);
-            long number=1+(start.toEpochDay()-sunday(month.withDayOfMonth(1)).toEpochDay())/7;
-            new android.app.AlertDialog.Builder(this).setMessage("هل تريد نقل الأسبوع رقم "+number+"؟")
-                .setNegativeButton("لا",null).setPositiveButton("نعم",(d,i)->transferWeek(start,month,groups.get(start))).show();
+            if(screen==5){chosenWeek=start;show(5);}
         }).show();
+    }
+    static boolean inDisplayedWeek(JSONObject item,java.time.ZonedDateTime now,java.time.LocalDate start){
+        if(start.equals(sunday(now.toLocalDate())))return belongs(item,1,now);
+        return canTransfer(item,now)&&start.equals(sunday(scheduledDay(completed(item))));
     }
     void transferWeek(java.time.LocalDate start,java.time.LocalDate month,List<JSONObject> selected){
         if(screen!=5)return;
@@ -1608,7 +1626,8 @@ public class MainActivity extends Activity {
                 List<JSONObject> matches=new ArrayList<>();
                 for(int i=0;i<all.length();i++){
                     JSONObject item=all.getJSONObject(i);
-                    if(!canTransfer(item,now)||!start.equals(sunday(scheduledDay(completed(item)))))continue;
+                    if(!inDisplayedWeek(item,now,start))continue;
+                    if(removedFrom(item,2)){message("استرجع الزيارات المحذوفة من الشهر قبل نقل الأسبوع كاملًا");return;}
                     Long version=expected.remove(visitKey(item));
                     if(version==null||version!=item.optLong("modified")){show(5);message("تغيرت القائمة، راجعها قبل النقل");return;}
                     matches.add(item);
@@ -1820,7 +1839,18 @@ public class MainActivity extends Activity {
             JSONArray all=rows(); int count=0;
             if(period>=0&&period<=2){
                 List<JSONObject> today=new ArrayList<>();
-                for(int i=0;i<all.length();i++)if(belongs(all.getJSONObject(i),period,now))today.add(all.getJSONObject(i));
+                if(period==1){
+                    java.time.LocalDate date=now.toLocalDate();
+                    if(chosenWeek!=null&&(chosenWeek.isBefore(sunday(date.withDayOfMonth(1)))||chosenWeek.isAfter(sunday(date))))chosenWeek=null;
+                    java.time.LocalDate start=chosenWeek==null?sunday(date):chosenWeek;
+                    add(action("الأسبوع "+weekOrdinal(start,date)+"  ▾",0xffe9e3ff,0xff542bad,v->chooseTransferWeek()),44,8);
+                }
+                for(int i=0;i<all.length();i++){
+                    JSONObject item=all.getJSONObject(i);
+                    if(period==1&&chosenWeek!=null&&!chosenWeek.equals(sunday(now.toLocalDate()))){
+                        if(inDisplayedWeek(item,now,chosenWeek))today.add(item);
+                    }else if(belongs(item,period,now))today.add(item);
+                }
                 todayReport=today;reportDay=now.toLocalDate();
                 if(!today.isEmpty()){
                     today.sort((a,b)->Long.compare(completed(b),completed(a)));
@@ -3963,13 +3993,13 @@ public class MainActivity extends Activity {
                 String id=digits(d[2]);
                 if(!id.isEmpty()&&!id.matches("7[0-9]{5,6}")){inputs.get(j)[2].setError("رقم الزيارة ٦ أو ٧ خانات يبدأ بـ٧");inputs.get(j)[2].requestFocus();return;}
                 if(!id.isEmpty()&&!known.add(id)){skipped++;continue;}
-                all.put(new JSONObject().put("primaryDay",headingDate().toEpochDay()).put("person",d[0]).put("city",d[1]).put("phone",displayPhone(d[3])).put("num",id).put("program",d.length>4&&plans[2].equals(d[4])?plans[2]:plans[1]).put("time",System.currentTimeMillis()));
+                all.put(new JSONObject().put("originalVisitId",java.util.UUID.randomUUID().toString()).put("primaryDay",headingDate().toEpochDay()).put("person",d[0]).put("city",d[1]).put("phone",displayPhone(d[3])).put("num",id).put("program",d.length>4&&plans[2].equals(d[4])?plans[2]:plans[1]).put("time",System.currentTimeMillis()));
                 added++;
             }
             if(added==0){note.setText(skipped>0?"أرقام الزيارات محفوظة مسبقًا":"أدخل بيانات الزيارة");return;}
             if(persist(all)){
                 inputs.clear();drafts.clear();upper.setText("");lower.setText("");show(7);
-                if(skipped>0)note.setText("تم تجاوز الزيارات المكررة وعددها "+skipped);
+                if(skipped>0)message("تم تجاوز الزيارات المكررة وعددها "+skipped);
                 return;
             }
         }}catch(JSONException ignored){}
