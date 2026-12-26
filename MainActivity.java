@@ -2399,6 +2399,7 @@ public class MainActivity extends Activity {
         String[] prior;
         int priorToken;
         final Set<String> seen=new HashSet<>();
+        final java.util.concurrent.ExecutorService labels=java.util.concurrent.Executors.newSingleThreadExecutor();
         final java.util.concurrent.ExecutorService reader=java.util.concurrent.Executors.newSingleThreadExecutor();
 
         int px(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -2492,7 +2493,7 @@ public class MainActivity extends Activity {
         protected void onPause(){active=false;release();super.onPause();}
         protected void onDestroy(){
             
-            reader.execute(()->{if(arabic!=null)arabic.recycle();if(numeric!=null)numeric.recycle();});
+            reader.execute(()->{labels.shutdown();if(arabic!=null)arabic.recycle();if(numeric!=null)numeric.recycle();});
             reader.shutdown();super.onDestroy();
         }
         public void onSurfaceTextureAvailable(SurfaceTexture s,int w,int h){open();}
@@ -2565,7 +2566,7 @@ public class MainActivity extends Activity {
                 cam.setPreviewCallbackWithBuffer((bytes,c)->{
                     if(c!=cam||bytes==null)return;
                     long now=android.os.SystemClock.elapsedRealtime();
-                    if(!busy&&now>=settleUntil&&now-last>=140){
+                    if(!busy&&now>=settleUntil&&now-last>=65){
                         busy=true;last=now;
                         System.arraycopy(bytes,0,copy,0,w*h);
                         reader.execute(()->{
@@ -2587,7 +2588,7 @@ public class MainActivity extends Activity {
                 String path=prepareModels(this).getAbsolutePath()+"/";
                 if(arabic==null){
                     arabic=new com.googlecode.tesseract.android.TessBaseAPI();
-                    if(!arabic.init(path,"ara_best")){arabic.recycle();arabic=null;throw new IOException();}
+                    if(!arabic.init(path,"ara")){arabic.recycle();arabic=null;throw new IOException();}
                 }
                 if(numeric==null){
                     numeric=new com.googlecode.tesseract.android.TessBaseAPI();
@@ -2615,6 +2616,7 @@ public class MainActivity extends Activity {
             Bitmap large=Bitmap.createScaledBitmap(small,width*scale,height*scale,true);
             try{
                 com.googlecode.tesseract.android.TessBaseAPI api=number?numeric:arabic;
+                synchronized(api){
                 api.setImage(large);api.setPageSegMode(number?7:13);
                 String raw=api.getUTF8Text();
                 if(raw==null||raw.trim().isEmpty()||(number&&!digits(raw).matches("7[0-9]{5,6}|05[0-9]{8}"))){
@@ -2623,11 +2625,14 @@ public class MainActivity extends Activity {
                     if(alternative!=null&&!alternative.trim().isEmpty()&&(!number||digits(alternative).matches("7[0-9]{5,6}|05[0-9]{8}")))raw=alternative;
                 }
                 if(number&&(raw==null||!digits(raw).matches("7[0-9]{5,6}|05[0-9]{8}"))){
+                    synchronized(arabic){
                     arabic.setImage(large);arabic.setPageSegMode(13);
                     String alt=arabic.getUTF8Text();
                     if(alt!=null&&digits(alt).matches("7[0-9]{5,6}|05[0-9]{8}"))raw=alt;
+                    }
                 }
                 return raw==null?"":raw.replaceAll("[\\u200e\\u200f\\u202a-\\u202eـ]","").trim();
+                }
             }finally{if(large!=small)large.recycle();small.recycle();}
         }
         static int targetRatio(int current,int w,int h,int width,int height,int gap,int[][] lines){
@@ -2678,7 +2683,9 @@ public class MainActivity extends Activity {
             ArrayList<int[]> lines=CardLines.find(gray,w,h,left,top,width,height);cardLines=lines.size();
             String[] known=null;
             int tries=0;
-            for(int i=1;i+2<lines.size();i++){
+            // A 6-7 digit visit number is typically narrower than a ten digit phone.
+            // Try aligned narrow lines first and keep the wider candidates as a fallback.
+            for(int pass=0;pass<2;pass++)for(int i=1;i+2<lines.size();i++){
                 int[] name=lines.get(i-1),id=lines.get(i),city=lines.get(i+1),phone=lines.get(i+2);
                 int gap=city[1]-id[1],before=id[1]-name[1],after=phone[1]-city[1];
                 if(gap<width/50||gap>width/6||before<gap*.6||before>gap*1.55||after<gap*.6||after>gap*1.55)continue;
@@ -2688,7 +2695,9 @@ public class MainActivity extends Activity {
                     name=new int[]{name[0],name[1],id[2]+gap/10,name[3]};
                 if(id[2]-id[0]>gap*3.8||phone[2]-phone[0]<gap*1.6||Math.abs(id[2]-phone[2])>gap||
                     Math.abs(city[2]-id[2])>gap||Math.abs(name[2]-id[2])>gap)continue;
-                if(++tries>4)break;
+                boolean narrow=(id[2]-id[0])*10<(phone[2]-phone[0])*9;
+                if(narrow!=(pass==0))continue;
+                if(++tries>4)return known;
                 String visit=digits(readLine(gray,w,h,id,true));
                 if(!visit.matches("7[0-9]{5,6}"))continue;
                 if(seen.contains(visit)){known=new String[]{"","",visit,"",""};continue;}
@@ -2696,11 +2705,23 @@ public class MainActivity extends Activity {
                     int target=targetRatio(ratio,w,h,width,height,gap,new int[][]{name,id,city,phone});
                     if(target>=ratio+12)adjust(token,target,false);
                 }
-                String mobile=localNumber(digits(readLine(gray,w,h,phone,true)),true);
+                final int[] personBox=name;
+                java.util.concurrent.Future<String[]> words=labels.submit(()->new String[]{
+                    readLine(gray,w,h,city,false),readLine(gray,w,h,personBox,false)});
+                String mobile;
+                String[] fields;
+                try{
+                    mobile=localNumber(digits(readLine(gray,w,h,phone,true)),true);
+                }finally{
+                    // Always join before the preview buffer is reused or an engine is recycled.
+                    try{fields=words.get();}
+                    catch(InterruptedException ex){Thread.currentThread().interrupt();throw new IOException(ex);}
+                    catch(java.util.concurrent.ExecutionException ex){throw new IOException(ex);}
+                }
                 if(mobile==null||!mobile.matches("05[0-9]{8}"))continue;
-                String label=readLine(gray,w,h,city,false);
+                String label=fields[0];
                 if(!label.contains("مدين")&&!label.contains(":"))continue;
-                String person=cleanArabic(readLine(gray,w,h,name,false),false);
+                String person=cleanArabic(fields[1],false);
                 if(!person.contains(" ")||person.matches(".*(?:الزيارة|الجوال|المدينة|رقم|الاسم|تخزين).*"))continue;
                 return new String[]{person,cleanArabic(label,true),visit,mobile,""};
             }
