@@ -1374,6 +1374,25 @@ public class MainActivity extends Activity {
             row.addView(actions,new LinearLayout.LayoutParams(0,-1,widths[3]));grid.addView(row,-1,dp(62));
             View rule=new View(this);rule.setBackgroundColor(0xffdfdbfa);grid.addView(rule,-1,dp(1));
         }
+        if(!monthly){
+            LinearLayout totals=line();
+            totals.setBackgroundColor(0xffe9e5ff);
+            String[] titles={"إجمالي المبلغ","إجمالي الزيارات"};
+            String[] figures={String.format(Locale.US,"%,d",reportIncome(rows))+" ريال",String.valueOf(rows.size())};
+            for(int i=0;i<2;i++){
+                if(i==1){
+                    View divider=new View(this);divider.setBackgroundColor(0xffc6bee9);
+                    totals.addView(divider,dp(1),dp(44));
+                }
+                LinearLayout cell=column();cell.setGravity(Gravity.CENTER);
+                TextView title=gridText(titles[i],14,0xff493778,false);
+                TextView figure=gridText(figures[i],19,0xff4426ae,false);
+                figure.setTextDirection(View.TEXT_DIRECTION_RTL);
+                cell.addView(title,-1,dp(25));cell.addView(figure,-1,dp(31));
+                totals.addView(cell,new LinearLayout.LayoutParams(0,-1,1));
+            }
+            grid.addView(totals,-1,dp(72));
+        }
         add(grid,-1,18);
     }
     static boolean removeWeekRows(JSONArray all,java.time.LocalDate day,List<JSONObject> selected,java.time.ZonedDateTime now,boolean monthly)throws JSONException{
@@ -1593,23 +1612,25 @@ public class MainActivity extends Activity {
     }
     void reportBar(FrameLayout root,ScrollView scroll){
         boolean weekly=screen==5,monthly=screen==6;
-        
-        String period=monthly?"الشهري":weekly?"الأسبوعي":"اليومي";
-        String amount=String.format(Locale.US,"%,d",reportIncome(todayReport));
-        TextView income=text("إجمالي الدخل "+period+" = \u2066"+amount+"\u2069 ريال",18,0xff4036aa);
-        income.setTextDirection(View.TEXT_DIRECTION_RTL);
-        income.setGravity(Gravity.CENTER);
-        income.setMaxLines(1);
-        income.setAutoSizeTextTypeUniformWithConfiguration(11,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         int bottom=(weekly||monthly)&&!todayReport.isEmpty()?82:10;
-        if(monthly){
-            add(income,44,8);
-            archiveTable(((MonthScroll)scroll).sections);
-            ((FrameLayout.LayoutParams)scroll.getLayoutParams()).bottomMargin=dp(bottom);
-        }else{
-        FrameLayout.LayoutParams summary=new FrameLayout.LayoutParams(-1,dp(44),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
-        summary.setMargins(dp(12),0,dp(12),dp(bottom));root.addView(income,summary);
-        ((FrameLayout.LayoutParams)scroll.getLayoutParams()).bottomMargin=dp(bottom+48);
+        FrameLayout.LayoutParams area=(FrameLayout.LayoutParams)scroll.getLayoutParams();
+        area.bottomMargin=dp(bottom);
+        if(!weekly){
+            String period=monthly?"الشهري":"اليومي";
+            String amount=String.format(Locale.US,"%,d",reportIncome(todayReport));
+            TextView income=text("إجمالي الدخل "+period+" = \u2066"+amount+"\u2069 ريال",18,0xff4036aa);
+            income.setTextDirection(View.TEXT_DIRECTION_RTL);
+            income.setGravity(Gravity.CENTER);
+            income.setMaxLines(1);
+            income.setAutoSizeTextTypeUniformWithConfiguration(11,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+            if(monthly){
+                add(income,44,8);
+                archiveTable(((MonthScroll)scroll).sections);
+            }else{
+                FrameLayout.LayoutParams summary=new FrameLayout.LayoutParams(-1,dp(44),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+                summary.setMargins(dp(12),0,dp(12),dp(bottom));root.addView(income,summary);
+                area.bottomMargin=dp(bottom+48);
+            }
         }
         if(bottom==10)return;
         LinearLayout bar=line();bar.setBackground(frost(22));bar.setPadding(dp(8),dp(8),dp(8),dp(8));
