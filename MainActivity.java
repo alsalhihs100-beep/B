@@ -102,8 +102,7 @@ public class MainActivity extends Activity {
             (auth==null||auth.getCurrentUser()==null||!saved.getString("profile","").equalsIgnoreCase(auth.getCurrentUser().getEmail())))saved=null;
         if(saved!=null){
             profile=saved.getString("profile","");
-            // Restore a resumed task only. A fresh task follows today's Riyadh date.
-            if(saved.containsKey("visitDate"))chosenDay=java.time.LocalDate.ofEpochDay(saved.getLong("visitDate"));
+
             Object retained=getLastNonConfigurationInstance();
             if(retained instanceof Object[] && profile.equals(((Object[])retained)[0])){
                 pendingReport=(List<JSONObject>)((Object[])retained)[1];
@@ -119,6 +118,7 @@ public class MainActivity extends Activity {
 
         if(saved==null&&auth!=null&&auth.getCurrentUser()!=null&&auth.getCurrentUser().getEmail()!=null)
             profile=auth.getCurrentUser().getEmail();
+        restoreVisitDate(saved);
         Intent incoming=getIntent();
         if(saved==null&&Intent.ACTION_SEND.equals(incoming.getAction())&&incoming.getType()!=null&&incoming.getType().startsWith("video/")){
             show(7);importMedia((Uri)incoming.getParcelableExtra(Intent.EXTRA_STREAM),true);
@@ -712,26 +712,64 @@ public class MainActivity extends Activity {
             String when=date.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US));
             card.addView(text(when+"  ·  "+displayPhone(item.optString("phone")),14,SLATE),-1,-2);
             TextView source=text(android.text.TextUtils.join("، ",labels),13,0xff5141cc);source.setPadding(0,dp(3),0,dp(8));card.addView(source,-1,-2);
-            LinearLayout buttons=line();
-            Button restore=action("استرجاع",0xffdaf6ed,0xff006851,v->trashAction(dialog,item,false));
-            Button purge=action("حذف نهائي",0xffffe5ee,0xffa30d39,v->
-                confirmDelete(()->trashAction(dialog,item,true)));
-            for(Button button:new Button[]{restore,purge}){
-                button.setTextSize(14);buttons.addView(button,new LinearLayout.LayoutParams(0,dp(48),1));
-                if(button==restore)buttons.addView(new View(this),dp(8),1);
-            }
-            card.addView(buttons,-1,-2);
+            Button restore=action("استرجاع",0xffdaf6ed,0xff006851,v->restoreTrashItem(dialog,item));
+            restore.setTextSize(14);card.addView(restore,-1,dp(48));
+
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.bottomMargin=dp(10);list.addView(card,params);
         }
-        box.addView(action("إغلاق",0xff493cc0,WHITE,v->dialog.dismiss()),-1,dp(48));
+        LinearLayout footer=line();footer.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        footer.setPadding(0,dp(8),0,0);
+        final String owner=profile;
+        Button empty=action("حذف",0xffffe5ee,0xffa30d39,v->{
+            new android.app.AlertDialog.Builder(this)
+                .setMessage("سوف يتم حذف سلة المحذوفات كلها؟")
+                .setPositiveButton("نعم",(d,w)->clearTrash(dialog,items,owner))
+                .setNegativeButton("لا",null).show();
+        });
+        empty.setEnabled(!items.isEmpty());empty.setAlpha(items.isEmpty()?.42f:1f);
+        Button close=action("إغلاق",0xff493cc0,WHITE,v->dialog.dismiss());
+        for(Button button:new Button[]{empty,close}){
+            button.setTextSize(14);button.setMinimumWidth(0);button.setMinWidth(0);
+            button.setPadding(dp(4),0,dp(4),0);
+        }
+        footer.addView(empty,new LinearLayout.LayoutParams(0,dp(48),1));
+        footer.addView(new View(this),new LinearLayout.LayoutParams(0,1,1));
+        footer.addView(close,new LinearLayout.LayoutParams(0,dp(48),1));
+        box.addView(footer,-1,-2);
         dialog.setContentView(box);
         dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         dialog.show();dialog.getWindow().setLayout(Math.min(dp(440),getResources().getDisplayMetrics().widthPixels-dp(24)),(int)(getResources().getDisplayMetrics().heightPixels*.77));
     }
-    static JSONObject trashResult(JSONObject current,boolean purge)throws JSONException{
-        return purge?new JSONObject().put("deletedId",visitKey(current)):restoreVisit(current);
+    static JSONArray emptiedTrash(JSONArray all,List<JSONObject> displayed)throws JSONException{
+        Map<String,String> expected=new HashMap<>();
+        for(JSONObject item:displayed){
+            String id=visitKey(item);
+            if(id.isEmpty()||expected.put(id,item.toString())!=null)return null;
+        }
+        JSONArray result=new JSONArray();
+        for(int i=0;i<all.length();i++){
+            JSONObject row=all.getJSONObject(i);
+            if(row.has("deletedId")||row.optInt("removedPeriods")==0){result.put(row);continue;}
+            String key=visitKey(row);
+            if(!row.toString().equals(expected.remove(key)))return null;
+            result.put(new JSONObject().put("deletedId",key));
+        }
+        return expected.isEmpty()?result:null;
     }
-    void trashAction(android.app.Dialog dialog,JSONObject source,boolean purge){
+    void clearTrash(android.app.Dialog dialog,List<JSONObject> displayed,String owner){
+        if(!dialog.isShowing()||leaving||isFinishing()||displayed.isEmpty()||!owner.equals(profile))return;
+        synchronized(DATA){
+            try{
+                JSONArray updated=emptiedTrash(rows(),displayed);
+                if(updated==null){dialog.dismiss();openTrash();message("تغيّرت المحذوفات، راجعها قبل الحذف");return;}
+                if(!persist(updated)){message("تعذّر حفظ التغيير");return;}
+                dialog.dismiss();if(screen==7)show(7);
+                openTrash();message("تم إفراغ سلة المحذوفات");
+            }catch(JSONException error){message("تعذّر إفراغ المحذوفات");}
+        }
+    }
+    void restoreTrashItem(android.app.Dialog dialog,JSONObject source){
+
         if(!dialog.isShowing()||leaving||isFinishing())return;
         synchronized(DATA){
             try{
@@ -745,10 +783,10 @@ public class MainActivity extends Activity {
                     found=i;
                 }
                 if(found<0){dialog.dismiss();message("تغيّرت الزيارة، راجع المحذوفات");openTrash();return;}
-                all.put(found,trashResult(all.getJSONObject(found),purge));
+                all.put(found,restoreVisit(all.getJSONObject(found)));
                 if(!persist(all)){message("تعذّر حفظ التغيير");return;}
                 dialog.dismiss();if(screen==7)show(7);
-                openTrash();message(purge?"تم الحذف النهائي":"تم استرجاع الزيارة بتاريخها الأصلي");
+                openTrash();message("تم استرجاع الزيارة بتاريخها الأصلي");
             }catch(JSONException e){message("تعذّر تحديث المحذوفات");}
         }
     }
@@ -856,7 +894,7 @@ public class MainActivity extends Activity {
         leaving=false;session++;again=false;syncing=false;
         if(!synced)Toast.makeText(getApplicationContext(),"تعذّرت المزامنة. بقيت الزيارات على الجهاز",Toast.LENGTH_LONG).show();
         if(auth!=null)auth.signOut();
-        profile="";cloud="";pendingAccount=null;chosenDay=null;
+        forgetVisitDate();profile="";cloud="";pendingAccount=null;chosenDay=null;
         if(exitProgress!=null)exitProgress.dismiss();
         getSharedPreferences("entry",0).edit().putBoolean("signedOut",true).apply();
         loginAttempt++;
@@ -3025,6 +3063,29 @@ public class MainActivity extends Activity {
     }
     java.time.LocalDate renderedDay;
     java.time.LocalDate chosenDay;
+    SharedPreferences visitSession(){return getSharedPreferences("visit_screen_session",MODE_PRIVATE);}
+    void forgetVisitDate(){
+        SharedPreferences session=visitSession();
+        if(session.getInt("task",-1)==getTaskId())session.edit().clear().apply();
+    }
+    void rememberVisitDate(){
+        if(chosenDay==null){forgetVisitDate();return;}
+        visitSession().edit().putInt("task",getTaskId()).putString("owner",profile)
+            .putLong("day",chosenDay.toEpochDay()).apply();
+    }
+    void restoreVisitDate(Bundle saved){
+        SharedPreferences session=visitSession();
+        if(session.getInt("task",-1)==getTaskId()&&profile.equals(session.getString("owner",null))&&session.contains("day")){
+            chosenDay=java.time.LocalDate.ofEpochDay(session.getLong("day",0));
+        }else if(saved!=null&&saved.containsKey("visitDate")){
+            chosenDay=java.time.LocalDate.ofEpochDay(saved.getLong("visitDate"));
+            rememberVisitDate();
+        }
+    }
+    @Override protected void onDestroy(){
+        if(isFinishing()&&!isChangingConfigurations())forgetVisitDate();
+        super.onDestroy();
+    }
     boolean manualDay(){
         return chosenDay!=null;
     }
@@ -3043,6 +3104,7 @@ public class MainActivity extends Activity {
     void saveDay(java.time.LocalDate value){
         if(reading){message("انتظر انتهاء القراءة");return;}
         chosenDay=value;
+        rememberVisitDate();
         groupPage=0;
         show(7);
     }
