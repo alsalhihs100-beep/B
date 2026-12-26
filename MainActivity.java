@@ -2471,6 +2471,7 @@ public class MainActivity extends Activity {
             bar.setPadding(px(16),0,px(16),px(14));
             bar.addView(close,new LinearLayout.LayoutParams(px(164),px(50)));
             root.addView(bar,-1,-2);setContentView(root);
+            reader.execute(()->{try{warmReader();}catch(IOException|RuntimeException|LinkageError|OutOfMemoryError ignored){}});
         }
         void focusOnCard(){
             try{
@@ -2505,6 +2506,16 @@ public class MainActivity extends Activity {
             if(c!=null){
                 try{c.setPreviewCallbackWithBuffer(null);c.stopPreview();}catch(RuntimeException ignored){}
                 c.release();
+            }
+        }
+        static void scanPixels(byte[] src,byte[] out,int w,int h,int rotation){
+            int dx=w*35/1000,dy=scanInset(h);
+            for(int y=dy;y<h-dy;y++){
+                int p=y*w+dx;
+                int k=rotation==90?(w-1-dx)*h+y:rotation==270?dx*h+h-1-y:
+                    rotation==180?w*h-1-p:p;
+                int step=rotation==90?-h:rotation==270?h:rotation==180?-1:1;
+                for(int x=dx;x<w-dx;x++,k+=step)out[p++]=src[k];
             }
         }
         Camera.Size previewSize(List<Camera.Size> sizes){
@@ -2550,15 +2561,16 @@ public class MainActivity extends Activity {
                 frame.setLayoutParams(new FrameLayout.LayoutParams(Math.round(w*fit),Math.round(h*fit),Gravity.CENTER));
                 cam.setPreviewTexture(preview.getSurfaceTexture());
                 int token=++generation;
+                byte[] copy=new byte[w*h],gray=new byte[w*h];
                 cam.setPreviewCallbackWithBuffer((bytes,c)->{
                     if(c!=cam||bytes==null)return;
                     long now=android.os.SystemClock.elapsedRealtime();
-                    if(!busy&&now>=settleUntil&&now-last>=360){
+                    if(!busy&&now>=settleUntil&&now-last>=140){
                         busy=true;last=now;
-                        byte[] copy=Arrays.copyOf(bytes,w*h);
+                        System.arraycopy(bytes,0,copy,0,w*h);
                         reader.execute(()->{
                             try{
-                                byte[] gray=Detection.upright(copy,size.width,size.height,rotation);
+                                scanPixels(copy,gray,w,h,rotation);
                                 readFrame(token,gray,w,h);
                             }finally{busy=false;}
                         });
@@ -2570,7 +2582,7 @@ public class MainActivity extends Activity {
             }catch(Exception e){release();hint.setText("تعذر فتح الكاميرا. ارجع واختر صورة من الجهاز");}
         }
         com.googlecode.tesseract.android.TessBaseAPI arabic,numeric;
-        String readLine(byte[] gray,int w,int h,int[] line,boolean number)throws IOException{
+        void warmReader()throws IOException{
             if(arabic==null||numeric==null){
                 String path=prepareModels(this).getAbsolutePath()+"/";
                 if(arabic==null){
@@ -2582,6 +2594,9 @@ public class MainActivity extends Activity {
                     if(!numeric.init(path,"eng")){numeric.recycle();numeric=null;throw new IOException();}
                 }
             }
+        }
+        String readLine(byte[] gray,int w,int h,int[] line,boolean number)throws IOException{
+            warmReader();
             int[] b=CardLines.box(line,w,h);
             int width=b[2]-b[0],height=b[3]-b[1];
             int[] hist=new int[256],rgb=new int[width*height];
@@ -2667,13 +2682,17 @@ public class MainActivity extends Activity {
                 int[] name=lines.get(i-1),id=lines.get(i),city=lines.get(i+1),phone=lines.get(i+2);
                 int gap=city[1]-id[1],before=id[1]-name[1],after=phone[1]-city[1];
                 if(gap<width/50||gap>width/6||before<gap*.6||before>gap*1.55||after<gap*.6||after>gap*1.55)continue;
+                // An adjacent badge or volume overlay can extend the name beyond the aligned numeric rows.
+                if(name[2]>id[2]+gap/3&&Math.abs(city[2]-id[2])<gap*.4&&Math.abs(phone[2]-id[2])<gap*.4
+                    &&name[0]<id[2]-gap)
+                    name=new int[]{name[0],name[1],id[2]+gap/10,name[3]};
                 if(id[2]-id[0]>gap*3.8||phone[2]-phone[0]<gap*1.6||Math.abs(id[2]-phone[2])>gap||
                     Math.abs(city[2]-id[2])>gap||Math.abs(name[2]-id[2])>gap)continue;
                 if(++tries>4)break;
                 String visit=digits(readLine(gray,w,h,id,true));
                 if(!visit.matches("7[0-9]{5,6}"))continue;
                 if(seen.contains(visit)){known=new String[]{"","",visit,"",""};continue;}
-                if(prior==null&&android.os.SystemClock.elapsedRealtime()>=retryZoomAt){
+                if(missCount>=1&&prior==null&&android.os.SystemClock.elapsedRealtime()>=retryZoomAt){
                     int target=targetRatio(ratio,w,h,width,height,gap,new int[][]{name,id,city,phone});
                     if(target>=ratio+12)adjust(token,target,false);
                 }
@@ -2695,7 +2714,7 @@ public class MainActivity extends Activity {
                 int beforeZoom=ratio;
                 String[] d=card(gray,w,h,left,top,width,height,token);
                 if(beforeZoom!=ratio){prior=null;return;}
-                if(d==null&&cardLines>=2&&missCount%2==0){
+                if(d==null&&cardLines>=2&&missCount%2==1){
                     int[] boosted=enhance(gray,w,left,top,width,height);
                     for(int y=0;y<height;y++)for(int x=0;x<width;x++)
                         gray[(top+y)*w+left+x]=(byte)boosted[y*width+x];
