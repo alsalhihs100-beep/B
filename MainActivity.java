@@ -2284,6 +2284,41 @@ public class MainActivity extends Activity {
         }
     }
     @SuppressWarnings("deprecation")
+    static class CardLines {
+        static ArrayList<int[]> find(byte[] p,int w,int h,int x0,int y0,int width,int height){
+            ArrayList<int[]> lines=new ArrayList<>();
+            int step=Math.max(2,width/95),start=-1,end=-1;
+            int[] ink=new int[width];
+            for(int y=0;y<=height;y++){
+                int n=0;
+                for(int x=step;y<height&&x<width-step;x++){
+                    int i=(y+y0)*w+x+x0,v=p[i]&255;
+                    if((p[i-step]&255)>v+14&&(p[i+step]&255)>v+14){n++;ink[x]=y+1;}
+                }
+                if(n>=Math.max(8,width/44)){
+                    if(start<0)start=y;
+                    end=y;
+                }else if(start>=0&&(y==height||y-end>Math.max(2,width/130))){
+                    int t=end-start+1;
+                    if(t>=Math.max(6,width/95)&&t<width/11){
+                        int left=-1,right=-1,l=0,r=0;
+                        for(int x=0;x<width;x++)if(ink[x]>start){
+                            if(left<0||x-right>Math.max(width/50,t*4/5))left=x;
+                            right=x;
+                            if(right-left>r-l){r=right;l=left;}
+                        }
+                        if(r-l>t*2)lines.add(new int[]{l+x0,start+y0,r+x0,end+y0});
+                    }
+                    start=-1;
+                }
+            }
+            return lines;
+        }
+        static int[] box(int[] line,int w,int h){
+            int pad=(line[3]-line[1]+1)/2;
+            return new int[]{Math.max(0,line[0]-pad),Math.max(0,line[1]-pad),Math.min(w,line[2]+pad+1),Math.min(h,line[3]+pad+1)};
+        }
+    }
     static String[] tabletRecord(String raw){
         if(raw==null)return null;
         String[] d=cameraFields(raw.replaceAll("[\\u064b-\\u065f]",""));
@@ -2394,7 +2429,7 @@ public class MainActivity extends Activity {
         protected void onPause(){active=false;release();super.onPause();}
         protected void onDestroy(){
             
-            reader.execute(()->{if(engine!=null)engine.recycle();});
+            reader.execute(()->{if(engine!=null)engine.recycle();if(arabic!=null)arabic.recycle();if(numeric!=null)numeric.recycle();});
             reader.shutdown();super.onDestroy();
         }
         public void onSurfaceTextureAvailable(SurfaceTexture s,int w,int h){open();}
@@ -2468,10 +2503,74 @@ public class MainActivity extends Activity {
                 cam.startPreview();
             }catch(Exception e){release();hint.setText("تعذر فتح الكاميرا. ارجع واختر صورة من الجهاز");}
         }
+        com.googlecode.tesseract.android.TessBaseAPI arabic,numeric;
+        String readLine(byte[] gray,int w,int h,int[] line,boolean number)throws IOException{
+            if(arabic==null||numeric==null){
+                String path=prepareModels(this).getAbsolutePath()+"/";
+                if(arabic==null){
+                    arabic=new com.googlecode.tesseract.android.TessBaseAPI();
+                    if(!arabic.init(path,"ara_best")){arabic.recycle();arabic=null;throw new IOException();}
+                }
+                if(numeric==null){
+                    numeric=new com.googlecode.tesseract.android.TessBaseAPI();
+                    if(!numeric.init(path,"eng")){numeric.recycle();numeric=null;throw new IOException();}
+                }
+            }
+            int[] b=CardLines.box(line,w,h);
+            int width=b[2]-b[0],height=b[3]-b[1];
+            int[] hist=new int[256],rgb=new int[width*height];
+            for(int y=0;y<height;y++)for(int x=0;x<width;x++)
+                hist[gray[(b[1]+y)*w+b[0]+x]&255]++;
+            int lo=0,hi=255,sum=0;
+            while(lo<255&&(sum+=hist[lo])<=rgb.length/100)lo++;
+            sum=0;while(hi>0&&(sum+=hist[hi])<=rgb.length/25)hi--;
+            if(hi-lo<14)return "";
+            for(int y=0;y<height;y++)for(int x=0;x<width;x++){
+                int v=(gray[(b[1]+y)*w+b[0]+x]&255);
+                rgb[y*width+x]=0xff000000|Math.max(0,Math.min(255,(v-lo)*255/(hi-lo)))*65793;
+            }
+            Bitmap small=Bitmap.createBitmap(rgb,width,height,Bitmap.Config.ARGB_8888);
+            int scale=height<26?3:height<64?2:1;
+            Bitmap large=Bitmap.createScaledBitmap(small,width*scale,height*scale,true);
+            try{
+                com.googlecode.tesseract.android.TessBaseAPI api=number?numeric:arabic;
+                api.setImage(large);api.setPageSegMode(number?7:13);
+                String raw=api.getUTF8Text();
+                if(raw==null||raw.trim().isEmpty()){api.setPageSegMode(number?13:7);raw=api.getUTF8Text();}
+                return raw==null?"":raw.replaceAll("[\\u200e\\u200f\\u202a-\\u202eـ]","").trim();
+            }finally{if(large!=small)large.recycle();small.recycle();}
+        }
+        String[] card(byte[] gray,int w,int h,int left,int top,int width,int height)throws IOException{
+            ArrayList<int[]> lines=CardLines.find(gray,w,h,left,top,width,height);
+            String[] known=null;
+            int tries=0;
+            for(int i=1;i+2<lines.size();i++){
+                int[] name=lines.get(i-1),id=lines.get(i),city=lines.get(i+1),phone=lines.get(i+2);
+                int gap=city[1]-id[1],before=id[1]-name[1],after=phone[1]-city[1];
+                if(gap<width/50||gap>width/6||before<gap*.6||before>gap*1.55||after<gap*.6||after>gap*1.55)continue;
+                if(id[2]-id[0]>gap*3.8||phone[2]-phone[0]<gap*1.6||Math.abs(id[2]-phone[2])>gap||
+                    Math.abs(city[2]-id[2])>gap||Math.abs(name[2]-id[2])>gap)continue;
+                if(++tries>4)break;
+                String visit=digits(readLine(gray,w,h,id,true));
+                if(!visit.matches("7[0-9]{5,6}"))continue;
+                String mobile=localNumber(digits(readLine(gray,w,h,phone,true)),true);
+                if(mobile==null||!mobile.matches("05[0-9]{8}"))continue;
+                String label=readLine(gray,w,h,city,false);
+                if(!label.contains("مدين")&&!label.contains(":"))continue;
+                String person=cleanArabic(readLine(gray,w,h,name,false),false);
+                if(!person.contains(" ")||person.matches(".*(?:الزيارة|الجوال|المدينة|رقم|الاسم|تخزين).*"))continue;
+                if(seen.contains(visit)){known=new String[]{person,"",visit,mobile,""};continue;}
+                return new String[]{person,cleanArabic(label,true),visit,mobile,""};
+            }
+            return known;
+        }
         void readFrame(int token,byte[] gray,int w,int h){
             if(token!=generation)return;
             if(priorToken!=token){prior=null;priorToken=token;}
             try{
+                int left=w*35/1000,top=scanInset(h),width=w-2*left,height=h-2*top;
+                String[] d=card(gray,w,h,left,top,width,height);
+                if(d==null){
                 if(engine==null){
                     File dir=prepareModels(this);
                     engine=new com.googlecode.tesseract.android.TessBaseAPI();
@@ -2480,12 +2579,11 @@ public class MainActivity extends Activity {
                     }
                     engine.setPageSegMode(11);
                 }
-                int left=w*35/1000,top=scanInset(h),width=w-2*left,height=h-2*top;
                 int[] rgb=enhance(gray,w,left,top,width,height);
                 Bitmap image=Bitmap.createBitmap(rgb,width,height,Bitmap.Config.ARGB_8888);
-                String[] d;
                 try{engine.setImage(image);d=tabletRecord(engine.getUTF8Text());}
                 finally{image.recycle();}
+                }
                 if(token!=generation)return;
                 String[] old=prior;prior=d;
                 if(d==null){status(token,"أظهر الاسم ورقم الزيارة والجوال معًا",null);return;}
