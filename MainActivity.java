@@ -210,7 +210,7 @@ public class MainActivity extends Activity {
                 tile.setOnClickListener(v->show(n+4));add(tile,Math.max(86,Math.min(126,visitHeight()/7)),14);
             }
         }else if(page==7){scanTable();dock(root);}else list(page-4);
-        if((page==4||page==5||page==6)&&todayReport!=null)reportBar(root,scroll);
+        if(page>=4&&page<=6&&todayReport!=null)reportBar(root,scroll);
         if(expanding){
             sheet.setTranslationY(getResources().getDisplayMetrics().heightPixels);
             sheet.animate().translationY(0).setDuration(260).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
@@ -1378,10 +1378,31 @@ public class MainActivity extends Activity {
         });
     }
     boolean pendingWeekly,pendingMonthly;
+    static long reportIncome(List<JSONObject> entries){
+        long total=0;
+        for(JSONObject row:entries){
+            if(row.has("deletedId")||completed(row)<=0)continue;
+            String program=row.optString("program").trim().replaceAll("\\s+"," ");
+            if("الضمان الاجتماعي".equals(program)||"ضمان اجتماعي".equals(program)||"الضمان".equals(program))total+=30;
+            else if("حساب المواطن".equals(program))total+=20;
+        }
+        return total;
+    }
     void reportBar(FrameLayout root,ScrollView scroll){
         boolean weekly=screen==5,monthly=screen==6;
         String target=weekly?"نقل إلى الزيارات الشهرية":"نقل إلى زيارات الأسبوع";
-        ((FrameLayout.LayoutParams)scroll.getLayoutParams()).bottomMargin=dp(84);
+        String period=monthly?"الشهري":weekly?"الأسبوعي":"اليومي";
+        String amount=String.format(Locale.US,"%,d",reportIncome(todayReport));
+        TextView income=text("إجمالي الدخل "+period+" = \u2066"+amount+"\u2069 ريال",18,0xff4036aa);
+        income.setTextDirection(View.TEXT_DIRECTION_RTL);
+        income.setGravity(Gravity.CENTER);
+        income.setMaxLines(1);
+        income.setAutoSizeTextTypeUniformWithConfiguration(11,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        int bottom=todayReport.isEmpty()?10:82;
+        FrameLayout.LayoutParams summary=new FrameLayout.LayoutParams(-1,dp(44),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        summary.setMargins(dp(12),0,dp(12),dp(bottom));root.addView(income,summary);
+        ((FrameLayout.LayoutParams)scroll.getLayoutParams()).bottomMargin=dp(bottom+48);
+        if(todayReport.isEmpty())return;
         LinearLayout bar=line();bar.setBackground(frost(22));bar.setPadding(dp(8),dp(8),dp(8),dp(8));
         Button transfer=action(target,0xff493cc0,WHITE,v->{
             if(!readyReport())return;
@@ -1638,9 +1659,9 @@ public class MainActivity extends Activity {
             if(period>=0&&period<=2){
                 List<JSONObject> today=new ArrayList<>();
                 for(int i=0;i<all.length();i++)if(belongs(all.getJSONObject(i),period,now))today.add(all.getJSONObject(i));
+                todayReport=today;reportDay=now.toLocalDate();
                 if(!today.isEmpty()){
                     today.sort((a,b)->Long.compare(completed(b),completed(a)));
-                    todayReport=today;reportDay=now.toLocalDate();
                     if(period>0)weekTable(today,period==2);else todayTable(today,reportDay);return;
                 }
             }
