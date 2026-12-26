@@ -1283,11 +1283,9 @@ public class MainActivity extends Activity {
         if(saved>0)return saved;
         return datedCompletion(row,row.optLong("modified",row.optLong("time")));
     }
-    java.time.ZonedDateTime reportClock(){
-        java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
-        if(!manualDay())return now;
-        long day=store().getLong("viewDay",now.toLocalDate().toEpochDay());
-        return java.time.LocalDate.ofEpochDay(day).atTime(12,0).atZone(RIYADH);
+    // Selecting a visit date must never change the library's calendar.
+    static java.time.ZonedDateTime reportClock(){
+        return java.time.ZonedDateTime.now(RIYADH);
     }
     static boolean removedFrom(JSONObject row,int period){
         return (row.optInt("removedPeriods",0)&(1<<period))!=0;
@@ -1323,18 +1321,14 @@ public class MainActivity extends Activity {
         if(removedFrom(row,period))return false;
         long stamp=completed(row);
         if(stamp<=0)return false;
-        java.time.LocalDate date=java.time.Instant.ofEpochMilli(stamp).atZone(RIYADH).toLocalDate();
-        java.time.LocalDate today=now.toLocalDate();
-        boolean rolled=now.getHour()==23&&now.getMinute()==59;
-        if(row.has("sentToMonth")&&period<2)return false;
+        java.time.LocalDate date=scheduledDay(stamp);
+        java.time.LocalDate today=now.withZoneSameInstant(RIYADH).toLocalDate();
+        if(date.isAfter(today))return false;
+        if(period==2)return java.time.YearMonth.from(date).equals(java.time.YearMonth.from(today));
+        if(row.has("sentToMonth"))return false;
         boolean sent=row.optBoolean("sentToWeek",false);
-        if(period==0)return date.equals(today)&&!rolled&&!sent;
-        if(period==1&&sent&&date.equals(today))return true;
-        if(period==1){
-            java.time.LocalDate end=rolled?today:today.minusDays(1);
-            return !date.isAfter(end)&&date.isAfter(end.minusDays(7));
-        }
-        return java.time.YearMonth.from(date).equals(java.time.YearMonth.from(today));
+        if(period==0)return date.equals(today)&&!sent;
+        return period==1&&!date.isBefore(sunday(today))&&(date.isBefore(today)||sent);
     }
     int total(int period){
         java.time.ZonedDateTime now=reportClock();
