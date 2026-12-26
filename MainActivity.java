@@ -4107,8 +4107,8 @@ public class MainActivity extends Activity {
         String detail=(r.optString("person")+"  "+r.optString("num")).trim();
         boolean cancel=index==2;
         if(!cancel&&locked(executionDay(r),java.time.ZonedDateTime.now(RIYADH)))return;
-        askVisit(cancel?"إلغاء الزيارة؟":"تنفيذ الزيارة؟",detail,
-            cancel?"إلغاء":"تنفيذ","رجوع",cancel?ROSE:SEA,
+        askVisit(cancel?"هل تم إلغاء الزيارة / تحويلها لآخر / تعذّر الزيارة؟":"تنفيذ الزيارة؟",cancel?"":detail,
+            cancel?"نعم":"تنفيذ",cancel?"لا":"رجوع",cancel?ROSE:SEA,
             ()->changeVisit(r,cancel?null:"منفّذة",0));
 
     }
