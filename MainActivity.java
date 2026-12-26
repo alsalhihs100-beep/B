@@ -433,7 +433,8 @@ public class MainActivity extends Activity {
         LinearLayout top=line();
         TextView heading=text(page==7?"زياراتي":page==2?"زيارة جديدة":page==3?"مكتبتي":periods[page-4],26,INK);
         heading.setMaxLines(1);heading.setAutoSizeTextTypeUniformWithConfiguration(14,25,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        heading.setGravity(Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+        heading.setGravity(page==5?Gravity.CENTER:Gravity.RIGHT|Gravity.CENTER_VERTICAL);
+        if(page==5)top.addView(new View(this),dp(48),dp(48));
         top.addView(heading,new LinearLayout.LayoutParams(0,-1,1));
         dot=null;
         if(page==7){
@@ -1231,9 +1232,9 @@ public class MainActivity extends Activity {
         TextView total=text("الزيارات المنفذة  "+rows.size(),17,0xff552eb5);
         total.setBackground(panel(0xcce3dcff,24));add(total,48,12);
         LinearLayout grid=column();grid.setBackground(frost(18));grid.setClipToOutline(true);
-        float[] widths={.93f,1.42f,1.14f,.88f};
+        float[] widths={.82f,1.32f,.73f,1.58f};
         LinearLayout head=line();head.setBackgroundColor(0xffdfd9ff);
-        String[] names={"اليوم","التاريخ","المنفذة","التفاصيل"};
+        String[] names={"اليوم","التاريخ","المنفذة","الإجراءات"};
         for(int i=0;i<4;i++)head.addView(gridText(names[i],14,0xff47288c,false),new LinearLayout.LayoutParams(0,-1,widths[i]));
         grid.addView(head,-1,dp(46));
         int index=0;
@@ -1244,12 +1245,54 @@ public class MainActivity extends Activity {
             String[] values={weekNames[day.getDayOfWeek().getValue()-1],day.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US)),String.valueOf(visits.size())};
             for(int j=0;j<3;j++)row.addView(gridText(values[j],15,j==2?0xff552eb5:INK,j==1),new LinearLayout.LayoutParams(0,-1,widths[j]));
             Button view=action("عرض",0xffe9e3ff,0xff542bad,v->previewDay(day,visits));
-            view.setTextSize(13);view.setPadding(0,0,0,0);view.setContentDescription("عرض PDF "+values[1]);
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),widths[3]);lp.setMargins(dp(4),0,dp(4),0);
-            row.addView(view,lp);grid.addView(row,-1,dp(62));
+            view.setContentDescription("عرض PDF "+values[1]);
+            Button remove=action("حذف",0xffffe5f0,0xffac184d,v->{
+                new android.app.AlertDialog.Builder(this)
+                    .setTitle("حذف زيارات "+values[0]+" "+values[1]+"؟")
+                    .setMessage("عدد الزيارات المحددة "+visits.size()+"\nسيتم حذفها من السجل الشهري أيضًا. لا يمكن التراجع عن الحذف.")
+                    .setNegativeButton("إلغاء",null)
+                    .setPositiveButton("حذف",(d,i)->deleteWeekDay(day,visits)).show();
+            });
+            remove.setContentDescription("حذف زيارات "+values[1]);
+            LinearLayout actions=line();actions.setPadding(dp(2),0,dp(2),0);
+            for(Button button:new Button[]{view,remove}){
+                button.setTextSize(13);button.setMinWidth(0);button.setMinimumWidth(0);button.setPadding(0,0,0,0);
+                actions.addView(button,new LinearLayout.LayoutParams(0,dp(48),1));
+                if(button==view)actions.addView(new View(this),dp(4),1);
+            }
+            row.addView(actions,new LinearLayout.LayoutParams(0,-1,widths[3]));grid.addView(row,-1,dp(62));
             View rule=new View(this);rule.setBackgroundColor(0xffdfdbfa);grid.addView(rule,-1,dp(1));
         }
         add(grid,-1,18);
+    }
+    static boolean removeWeekRows(JSONArray all,java.time.LocalDate day,List<JSONObject> selected,java.time.ZonedDateTime now)throws JSONException{
+        Map<String,Long> expected=new HashMap<>();
+        for(JSONObject row:selected)expected.put(visitKey(row),row.optLong("modified"));
+        if(expected.isEmpty()||expected.size()!=selected.size())return false;
+        List<Integer> indices=new ArrayList<>();
+        for(int i=0;i<all.length();i++){
+            JSONObject row=all.getJSONObject(i);
+            if(!belongs(row,1,now)||!day.equals(scheduledDay(completed(row))))continue;
+            Long version=expected.remove(visitKey(row));
+            if(version==null||version.longValue()!=row.optLong("modified"))return false;
+            indices.add(i);
+        }
+        if(!expected.isEmpty())return false;
+        for(int i:indices)all.put(i,new JSONObject().put("deletedId",visitKey(all.getJSONObject(i))));
+        return true;
+    }
+    void deleteWeekDay(java.time.LocalDate day,List<JSONObject> selected){
+        if(screen!=5)return;
+        synchronized(DATA){
+            try{
+                JSONArray all=rows();
+                if(!removeWeekRows(all,day,selected,java.time.ZonedDateTime.now(RIYADH))){
+                    show(5);message("تغيّرت الزيارات، راجع القائمة وأعد المحاولة");return;
+                }
+                if(persist(all)){show(5);message("تم حذف زيارات التاريخ المحدد");}
+                else message("تعذّر حفظ الحذف");
+            }catch(JSONException e){message("تعذّر حذف الزيارات");}
+        }
     }
     void previewDay(java.time.LocalDate day,List<JSONObject> visits){
         android.app.Dialog dialog=new android.app.Dialog(this);
