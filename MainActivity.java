@@ -1270,8 +1270,24 @@ public class MainActivity extends Activity {
         }catch(JSONException ignored){}
         Toast.makeText(this,"تعذّر حفظ",Toast.LENGTH_LONG).show();
     }
+    static long datedCompletion(JSONObject row,long stamp){
+        long scheduled=executionDay(row);
+        long day=scheduled>0?scheduledDay(scheduled).toEpochDay():row.optLong("primaryDay",Long.MIN_VALUE);
+        if(day<0||day>java.time.LocalDate.of(9999,12,31).toEpochDay())return stamp;
+        java.time.LocalTime clock=java.time.Instant.ofEpochMilli(stamp).atZone(RIYADH).toLocalTime();
+        return Math.max(1,java.time.LocalDate.ofEpochDay(day).atTime(clock).atZone(RIYADH).toInstant().toEpochMilli());
+    }
     static long completed(JSONObject row){
-        return "منفّذة".equals(row.optString("state"))?row.optLong("completedAt",row.optLong("modified",row.optLong("time"))):0;
+        if(!"منفّذة".equals(row.optString("state")))return 0;
+        long saved=row.optLong("completedAt");
+        if(saved>0)return saved;
+        return datedCompletion(row,row.optLong("modified",row.optLong("time")));
+    }
+    java.time.ZonedDateTime reportClock(){
+        java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
+        if(!manualDay())return now;
+        long day=store().getLong("viewDay",now.toLocalDate().toEpochDay());
+        return java.time.LocalDate.ofEpochDay(day).atTime(12,0).atZone(RIYADH);
     }
     static boolean removedFrom(JSONObject row,int period){
         return (row.optInt("removedPeriods",0)&(1<<period))!=0;
@@ -1321,7 +1337,7 @@ public class MainActivity extends Activity {
         return java.time.YearMonth.from(date).equals(java.time.YearMonth.from(today));
     }
     int total(int period){
-        java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
+        java.time.ZonedDateTime now=reportClock();
         int count=0;
         try{JSONArray all=rows();for(int i=0;i<all.length();i++)if(belongs(all.getJSONObject(i),period,now))count++;}catch(JSONException ignored){}
         return count;
@@ -1433,7 +1449,7 @@ public class MainActivity extends Activity {
         synchronized(DATA){
             try{
                 JSONArray all=rows();
-                if(!removeWeekRows(all,day,selected,java.time.ZonedDateTime.now(RIYADH),monthly)){
+                if(!removeWeekRows(all,day,selected,reportClock(),monthly)){
                     show(origin);message("تغيّرت الزيارات، راجع القائمة وأعد المحاولة");return;
                 }
                 if(persist(all)){show(origin);message(monthly?"تم حذف زيارات الأسبوع المحدد":"تم حذف زيارات التاريخ المحدد");}
@@ -1533,7 +1549,7 @@ public class MainActivity extends Activity {
             if(!readyReport())return;
             List<JSONObject> selected=todayReport;
             int excluded=0;
-            for(JSONObject item:selected)if(weekly?!belongs(item,2,java.time.ZonedDateTime.now(RIYADH)):removedFrom(item,1))excluded++;
+            for(JSONObject item:selected)if(weekly?!belongs(item,2,reportClock()):removedFrom(item,1))excluded++;
             new android.app.AlertDialog.Builder(this).setTitle(target+"؟")
                 .setMessage("عدد الزيارات التي ستُنقل "+(selected.size()-excluded)+" مع الاحتفاظ بتاريخ التنفيذ."+(excluded==0?"":"\nستبقى هنا "+excluded+" زيارة محذوفة من الوجهة أو خارج الفترة."))
                 .setNegativeButton("رجوع",null).setPositiveButton("نقل",(d,i)->transferReport(selected,weekly)).show();
@@ -1569,7 +1585,7 @@ public class MainActivity extends Activity {
         synchronized(DATA){
             try{
                 JSONArray all=rows();
-                java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
+                java.time.ZonedDateTime now=reportClock();
                 Map<String,Long> expected=new HashMap<>();
                 for(JSONObject row:selected)expected.put(visitKey(row),row.optLong("modified"));
                 int moved=0,skipped=0;
@@ -1579,7 +1595,7 @@ public class MainActivity extends Activity {
                     Long version=expected.remove(visitKey(item));
                     if(version==null||version!=item.optLong("modified")){show(origin);message("تغيرت القائمة، راجعها قبل النقل");return;}
                     if(weekly?!belongs(item,2,now):removedFrom(item,1)){skipped++;continue;}
-                    moveCompleted(item,now.toInstant().toEpochMilli(),weekly);moved++;
+                    moveCompleted(item,System.currentTimeMillis(),weekly);moved++;
                 }
                 if(moved+skipped!=selected.size()){show(origin);message("تغيرت القائمة، أعد المحاولة");return;}
                 if(moved==0){message("لا توجد زيارات متاحة للنقل لهذه الفترة");return;}
@@ -1700,7 +1716,7 @@ public class MainActivity extends Activity {
                         message("رقم الزيارة موجود مسبقًا");return;
                     }
                 }
-                if(found<0||!belongs(all.getJSONObject(found),0,java.time.ZonedDateTime.now(RIYADH))
+                if(found<0||!belongs(all.getJSONObject(found),0,reportClock())
                     ||source.optLong("modified")!=all.getJSONObject(found).optLong("modified")){
                     message("تغيّرت الزيارة، راجع السجل");show(4);return;
                 }
@@ -1782,7 +1798,7 @@ public class MainActivity extends Activity {
         }
     }
     void list(int period){
-        java.time.ZonedDateTime now=java.time.ZonedDateTime.now(RIYADH);
+        java.time.ZonedDateTime now=reportClock();
         try{
             JSONArray all=rows(); int count=0;
             if(period>=0&&period<=2){
@@ -3740,7 +3756,14 @@ public class MainActivity extends Activity {
                     if(item.optLong("modified")!=source.optLong("modified")){message("تم تحديث الزيارة، أعد المحاولة");show(7);return;}
                     if(state!=null&&date==0&&locked(executionDay(item),java.time.ZonedDateTime.now(RIYADH)))return;
                     if(state==null)all.put(j,removeFrom(item,3));
-                    else item.put("executionDay",0).put("state",state).put("scheduled",date).put("modified",Math.max(System.currentTimeMillis(),item.optLong("modified")+1));
+                    else{
+                        long changed=Math.max(System.currentTimeMillis(),item.optLong("modified")+1);
+                        if("منفّذة".equals(state)){
+                            if(!item.has("primaryDay")&&executionDay(item)<=0)item.put("primaryDay",headingDate().toEpochDay());
+                            item.put("completedAt",datedCompletion(item,changed));
+                        }
+                        item.put("executionDay",0).put("state",state).put("scheduled",date).put("modified",changed);
+                    }
                     if(persist(all))show(7);else message("تعذّر حفظ التغيير");
                     return;
                 }
