@@ -2596,7 +2596,17 @@ public class MainActivity extends Activity {
                 }
             }
         }
-        String readLine(byte[] gray,int w,int h,int[] line,boolean number)throws IOException{
+        static final int TEXT=0,VISIT=1,MOBILE=2;
+        static boolean fitsField(String raw,int field){
+            if(raw==null||raw.trim().isEmpty())return false;
+            if(field==TEXT)return true;
+            String n=digits(raw);
+            if(field==VISIT)return (n.length()==6||n.length()==7)&&n.startsWith("7");
+            String phone=localNumber(n,true);
+            return phone!=null&&phone.length()==10;
+        }
+        String readLine(byte[] gray,int w,int h,int[] line,int field)throws IOException{
+            boolean number=field!=TEXT;
             warmReader();
             int[] b=CardLines.box(line,w,h);
             int width=b[2]-b[0],height=b[3]-b[1];
@@ -2607,9 +2617,10 @@ public class MainActivity extends Activity {
             while(lo<255&&(sum+=hist[lo])<=rgb.length/100)lo++;
             sum=0;while(hi>0&&(sum+=hist[hi])<=rgb.length/25)hi--;
             if(hi-lo<14)return "";
+            for(int i=0;i<256;i++)hist[i]=0xff000000|Math.max(0,Math.min(255,(i-lo)*255/(hi-lo)))*65793;
             for(int y=0;y<height;y++)for(int x=0;x<width;x++){
                 int v=(gray[(b[1]+y)*w+b[0]+x]&255);
-                rgb[y*width+x]=0xff000000|Math.max(0,Math.min(255,(v-lo)*255/(hi-lo)))*65793;
+                rgb[y*width+x]=hist[v];
             }
             Bitmap small=Bitmap.createBitmap(rgb,width,height,Bitmap.Config.ARGB_8888);
             int scale=height<18?4:height<26?3:height<64?2:1;
@@ -2619,16 +2630,16 @@ public class MainActivity extends Activity {
                 synchronized(api){
                 api.setImage(large);api.setPageSegMode(number?7:13);
                 String raw=api.getUTF8Text();
-                if(raw==null||raw.trim().isEmpty()||(number&&!digits(raw).matches("7[0-9]{5,6}|05[0-9]{8}"))){
+                if(!fitsField(raw,field)){
                     api.setPageSegMode(number?13:7);
                     String alternative=api.getUTF8Text();
-                    if(alternative!=null&&!alternative.trim().isEmpty()&&(!number||digits(alternative).matches("7[0-9]{5,6}|05[0-9]{8}")))raw=alternative;
+                    if(fitsField(alternative,field))raw=alternative;
                 }
-                if(number&&(raw==null||!digits(raw).matches("7[0-9]{5,6}|05[0-9]{8}"))){
+                if(number&&!fitsField(raw,field)){
                     synchronized(arabic){
                     arabic.setImage(large);arabic.setPageSegMode(13);
                     String alt=arabic.getUTF8Text();
-                    if(alt!=null&&digits(alt).matches("7[0-9]{5,6}|05[0-9]{8}"))raw=alt;
+                    if(fitsField(alt,field))raw=alt;
                     }
                 }
                 return raw==null?"":raw.replaceAll("[\\u200e\\u200f\\u202a-\\u202eـ]","").trim();
@@ -2678,6 +2689,11 @@ public class MainActivity extends Activity {
             lastFocus=android.os.SystemClock.elapsedRealtime();
             focus();
         }
+        static String joinText(java.util.concurrent.Future<String> job)throws IOException{
+            try{return job.get();}
+            catch(InterruptedException e){Thread.currentThread().interrupt();throw new IOException(e);}
+            catch(java.util.concurrent.ExecutionException e){throw new IOException(e);}
+        }
         int cardLines;
         String[] card(byte[] gray,int w,int h,int left,int top,int width,int height,int token)throws IOException{
             ArrayList<int[]> lines=CardLines.find(gray,w,h,left,top,width,height);cardLines=lines.size();
@@ -2698,29 +2714,33 @@ public class MainActivity extends Activity {
                 boolean narrow=(id[2]-id[0])*10<(phone[2]-phone[0])*9;
                 if(narrow!=(pass==0))continue;
                 if(++tries>4)return known;
-                String visit=digits(readLine(gray,w,h,id,true));
+                if(token!=generation)return null;
+                final int[] personBox=name;
+                // Only speculate on the first aligned candidate of a confirmation frame.
+                boolean confirm=tries==1&&prior!=null&&!prior[0].isEmpty();
+                java.util.concurrent.Future<String> early=confirm?labels.submit(()->readLine(gray,w,h,personBox,TEXT)):null;
+                String visit,earlyName=null;
+                try{visit=digits(readLine(gray,w,h,id,VISIT));}
+                finally{if(early!=null)earlyName=joinText(early);}
                 if(!visit.matches("7[0-9]{5,6}"))continue;
                 if(seen.contains(visit)){known=new String[]{"","",visit,"",""};continue;}
                 if(missCount>=1&&prior==null&&android.os.SystemClock.elapsedRealtime()>=retryZoomAt){
                     int target=targetRatio(ratio,w,h,width,height,gap,new int[][]{name,id,city,phone});
                     if(target>=ratio+12)adjust(token,target,false);
                 }
-                final int[] personBox=name;
-                java.util.concurrent.Future<String[]> words=labels.submit(()->new String[]{
-                    readLine(gray,w,h,city,false),readLine(gray,w,h,personBox,false)});
+                final String captured=earlyName;
+                final String[] fields=new String[2];
+                java.util.concurrent.Future<String> words=labels.submit(()->{
+                    fields[0]=readLine(gray,w,h,city,TEXT);
+                    if(!fields[0].contains("مدين")&&!fields[0].contains(":")&&!fields[0].contains("："))return "";
+                    return captured!=null?captured:readLine(gray,w,h,personBox,TEXT);
+                });
                 String mobile;
-                String[] fields;
-                try{
-                    mobile=localNumber(digits(readLine(gray,w,h,phone,true)),true);
-                }finally{
-                    // Always join before the preview buffer is reused or an engine is recycled.
-                    try{fields=words.get();}
-                    catch(InterruptedException ex){Thread.currentThread().interrupt();throw new IOException(ex);}
-                    catch(java.util.concurrent.ExecutionException ex){throw new IOException(ex);}
-                }
-                if(mobile==null||!mobile.matches("05[0-9]{8}"))continue;
+                try{mobile=localNumber(digits(readLine(gray,w,h,phone,MOBILE)),true);}
+                finally{fields[1]=joinText(words);}
+                if(mobile==null||mobile.length()!=10)continue;
                 String label=fields[0];
-                if(!label.contains("مدين")&&!label.contains(":"))continue;
+                if(!label.contains("مدين")&&!label.contains(":")&&!label.contains("："))continue;
                 String person=cleanArabic(fields[1],false);
                 if(!person.contains(" ")||person.matches(".*(?:الزيارة|الجوال|المدينة|رقم|الاسم|تخزين).*"))continue;
                 return new String[]{person,cleanArabic(label,true),visit,mobile,""};
