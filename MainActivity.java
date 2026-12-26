@@ -106,6 +106,8 @@ public class MainActivity extends Activity {
             if(retained instanceof Object[] && profile.equals(((Object[])retained)[0])){
                 pendingReport=(List<JSONObject>)((Object[])retained)[1];
                 pendingDay=(java.time.LocalDate)((Object[])retained)[2];pendingWeekly=(Boolean)((Object[])retained)[3];pendingMonthly=(Boolean)((Object[])retained)[4];
+                chosenDay=(java.time.LocalDate)((Object[])retained)[5];
+                chosenOn=(java.time.LocalDate)((Object[])retained)[6];
             }
             laptop=saved.getBoolean("laptop",true);if(saved.getStringArray("blocks")!=null)blocks=saved.getStringArray("blocks");
             for(int i=0;i<saved.getInt("count");i++)drafts.add(saved.getStringArray("s"+i));
@@ -897,7 +899,7 @@ public class MainActivity extends Activity {
         leaving=false;session++;again=false;syncing=false;
         if(!synced)Toast.makeText(getApplicationContext(),"تعذّرت المزامنة. بقيت الزيارات على الجهاز",Toast.LENGTH_LONG).show();
         if(auth!=null)auth.signOut();
-        profile="";cloud="";pendingAccount=null;
+        profile="";cloud="";pendingAccount=null;chosenDay=chosenOn=null;
         if(exitProgress!=null)exitProgress.dismiss();
         getSharedPreferences("entry",0).edit().putBoolean("signedOut",true).apply();
         loginAttempt++;
@@ -1725,7 +1727,7 @@ public class MainActivity extends Activity {
         }
     }
     @Override public Object onRetainNonConfigurationInstance(){
-        return pendingReport==null?null:new Object[]{profile,pendingReport,pendingDay,pendingWeekly,pendingMonthly};
+        return new Object[]{profile,pendingReport,pendingDay,pendingWeekly,pendingMonthly,chosenDay,chosenOn};
     }
     Button editingToday;
     static JSONObject todayUpdate(JSONObject row,String[] fields,long now)throws JSONException{
@@ -2257,7 +2259,7 @@ public class MainActivity extends Activity {
         }
     }
     protected void onActivityResult(int code,int result,Intent data){
-        super.onActivityResult(code,result,data);
+        super.onActivityResult(code,result,data);resetDayOnReturn=false;
         if(code==97){exportResult(result==RESULT_OK&&data!=null?data.getData():null);return;}
         if(code==96){if(result==RESULT_OK&&data!=null)analyzeImage(data.getData());return;}
         if(code==94){
@@ -2910,20 +2912,13 @@ public class MainActivity extends Activity {
             .withDecimalStyle(java.time.format.DecimalStyle.STANDARD.withZeroDigit('٠'))).replace("-", "\u200e-\u200e");
     }
     java.time.LocalDate renderedDay;
+    java.time.LocalDate chosenDay,chosenOn;
+    boolean resetDayOnReturn;
     boolean manualDay(){
-        return store().getLong("viewSelectedOn",Long.MIN_VALUE)==businessDay(java.time.ZonedDateTime.now(RIYADH));
+        return chosenDay!=null&&java.time.LocalDate.now(RIYADH).equals(chosenOn);
     }
     java.time.LocalDate headingDate(){
-        synchronized(DATA){
-            SharedPreferences prefs=store();
-            long today=businessDay(java.time.ZonedDateTime.now(RIYADH));
-            try{
-                rollover();
-                long day=primaryDay(prefs,today);
-                prefs.edit().putLong("headingDay",day).putLong("checkedDay",today).apply();
-                return java.time.LocalDate.ofEpochDay(manualDay()?prefs.getLong("viewDay",day):day);
-            }catch(JSONException e){return java.time.LocalDate.ofEpochDay(today);}
-        }
+        return manualDay()?chosenDay:java.time.LocalDate.now(RIYADH);
     }
     void refreshDay(){
         if(screen!=7||weekdayView==null)return;
@@ -2936,10 +2931,8 @@ public class MainActivity extends Activity {
     }
     void saveDay(java.time.LocalDate value){
         if(reading){message("انتظر انتهاء القراءة");return;}
-        SharedPreferences.Editor e=store().edit();
-        if(value==null)e.remove("viewSelectedOn").remove("viewDay");
-        else e.putLong("viewSelectedOn",businessDay(java.time.ZonedDateTime.now(RIYADH))).putLong("viewDay",value.toEpochDay());
-        e.apply();
+        chosenDay=value;
+        chosenOn=value==null?null:java.time.LocalDate.now(RIYADH);
         groupPage=0;
         show(7);
     }
@@ -3009,7 +3002,19 @@ public class MainActivity extends Activity {
             getWindow().getDecorView().postDelayed(this,delay+50);
         }
     };
-    @Override protected void onResume(){super.onResume();dayTick.run();}
+    @Override protected void onStop(){
+        super.onStop();
+        resetDayOnReturn=!isChangingConfigurations()&&screen!=2&&!reading&&drafts.isEmpty();
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        if(resetDayOnReturn){
+            chosenDay=chosenOn=null;
+            groupPage=0;
+            resetDayOnReturn=false;
+        }
+        dayTick.run();
+    }
     @Override protected void onPause(){getWindow().getDecorView().removeCallbacks(dayTick);super.onPause();}
     static java.time.LocalDate scheduledDay(long stamp){
         return java.time.Instant.ofEpochMilli(stamp).atZone(RIYADH).toLocalDate();
