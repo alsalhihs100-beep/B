@@ -734,7 +734,7 @@ public class MainActivity extends Activity {
             JSONArray all=rows();
             for(int i=0;i<all.length();i++){
                 JSONObject row=all.getJSONObject(i);
-                if(!row.has("deletedId")&&row.optInt("removedPeriods")!=0)items.add(row);
+                if(!row.has("deletedId")&&trashMask(row)!=0)items.add(row);
             }
         }catch(JSONException e){message("تعذّر عرض المحذوفات");return;}
         items.sort((a,b)->Long.compare(b.optLong("trashTime"),a.optLong("trashTime")));
@@ -750,7 +750,7 @@ public class MainActivity extends Activity {
             String details=android.text.TextUtils.join("  ·  ",java.util.Arrays.asList(name,item.optString("city"),item.optString("num")).stream().filter(v->!v.isEmpty()).toArray());
             card.addView(text(details,16,INK),-1,-2);
             List<String> labels=new ArrayList<>();
-            for(int p=0;p<4;p++)if(removedFrom(item,p))labels.add(p==3?"زياراتي":periods[p]);
+            for(int p=0;p<4;p++)if((trashMask(item)&(1<<p))!=0)labels.add(p==3?"زياراتي":periods[p]);
             long stamp=completed(item)>0?completed(item):item.optLong("scheduled");
             java.time.LocalDate date=stamp>0?scheduledDay(stamp):java.time.LocalDate.ofEpochDay(item.optLong("primaryDay",scheduledDay(item.optLong("time")).toEpochDay()));
             String when=date.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US));
@@ -822,10 +822,13 @@ public class MainActivity extends Activity {
         JSONArray result=new JSONArray();
         for(int i=0;i<all.length();i++){
             JSONObject row=all.getJSONObject(i);
-            if(row.has("deletedId")||row.optInt("removedPeriods")==0){result.put(row);continue;}
+            if(row.has("deletedId")||trashMask(row)==0){result.put(row);continue;}
             String key=visitKey(row);
             if(!row.toString().equals(expected.remove(key)))return null;
-            result.put(new JSONObject().put("deletedId",key));
+            // Emptying one period's trash must not erase a visit still used in other reports.
+            if(completed(row)>0&&liveRecord(row))
+                result.put(new JSONObject(row.toString()).put("purgedPeriods",row.optInt("removedPeriods")));
+            else result.put(new JSONObject().put("deletedId",key));
         }
         return expected.isEmpty()?result:null;
     }
@@ -865,7 +868,7 @@ public class MainActivity extends Activity {
                         if(sameRestoreNumber(number,current)){alreadyPresent(dialog);return;}
                         continue;
                     }
-                    if(!current.has("deletedId")&&current.optInt("removedPeriods")==0){
+                    if(!current.has("deletedId")&&trashMask(current)==0){
                         alreadyPresent(dialog);return;
                     }
                     if(found!=-1||current.has("deletedId")||!current.toString().equals(source.toString())){
@@ -1377,6 +1380,9 @@ public class MainActivity extends Activity {
     static java.time.ZonedDateTime reportClock(){
         return java.time.ZonedDateTime.now(RIYADH);
     }
+    static int trashMask(JSONObject row){
+        return row.optInt("removedPeriods")&~row.optInt("purgedPeriods");
+    }
     static boolean removedFrom(JSONObject row,int period){
         return (row.optInt("removedPeriods",0)&(1<<period))!=0;
     }
@@ -1399,33 +1405,42 @@ public class MainActivity extends Activity {
             out.put("trashRev"+p,rev);
             mask=(rev&1)==1?mask|(1<<p):mask&~(1<<p);
         }
+        int purged=winner.optInt("purgedPeriods")|other.optInt("purgedPeriods");
+        if(purged!=0){
+            if(out==winner)out=new JSONObject(winner.toString());
+            out.put("purgedPeriods",purged);
+            mask|=purged;
+        }
         if(out!=winner)out.put("removedPeriods",mask).put("trashTime",Math.max(winner.optLong("trashTime"),other.optLong("trashTime")));
         return out;
     }
     static JSONObject restoreVisit(JSONObject row)throws JSONException{
         JSONObject out=new JSONObject(row.toString());
-        for(int p=0;p<4;p++)if(removedFrom(row,p))out.put("trashRev"+p,trashRev(row,p)+1);
-        return out.put("removedPeriods",0);
+        for(int p=0;p<4;p++)if((trashMask(row)&(1<<p))!=0)out.put("trashRev"+p,trashRev(row,p)+1);
+        return out.put("removedPeriods",row.optInt("purgedPeriods"));
     }
     // Use one visit record throughout. Reopening after a cutoff needs no catch-up writes.
     static final int ARCHIVED_MONTH=4;
-    static int reportStage(JSONObject row,java.time.ZonedDateTime clock){
-        if(row.has("deletedId"))return -1;
+    // Each open report references the same visit. Cutoffs only close the relevant view.
+    static int reportMask(JSONObject row,java.time.ZonedDateTime clock){
+        if(row.has("deletedId"))return 0;
         long stamp=completed(row);
-        if(stamp<=0)return -1;
+        if(stamp<=0)return 0;
         java.time.ZonedDateTime now=clock.withZoneSameInstant(RIYADH);
         java.time.LocalDate date=scheduledDay(stamp),today=now.toLocalDate();
-        if(date.isAfter(today))return -1;
+        if(date.isAfter(today))return 0;
         int phase=reportPhase(now);
         if(phase==2||date.getYear()!=today.getYear()||date.getMonthValue()!=today.getMonthValue())
-            return ARCHIVED_MONTH;
-        if(row.has("sentToMonth")||date.isBefore(sunday(today))||
-            (phase==1&&(today.getDayOfWeek()==java.time.DayOfWeek.SATURDAY||today.getDayOfMonth()==today.lengthOfMonth())))return 2;
-        if(date.isBefore(today)||phase==1||row.optBoolean("sentToWeek",false))return 1;
-        return 0;
+            return removedFrom(row,2)?0:1<<ARCHIVED_MONTH;
+        int mask=1<<2;
+        boolean weekClosed=phase==1&&(today.getDayOfWeek()==java.time.DayOfWeek.SATURDAY||
+            today.getDayOfMonth()==today.lengthOfMonth());
+        if(!weekClosed&&!row.has("sentToMonth")&&!date.isBefore(sunday(today)))mask|=1<<1;
+        if(date.equals(today)&&phase==0&&!row.optBoolean("sentToWeek",false))mask|=1;
+        return mask&~row.optInt("removedPeriods");
     }
     static boolean belongs(JSONObject row,int period,java.time.ZonedDateTime now){
-        return reportStage(row,now)==period&&!removedFrom(row,period==ARCHIVED_MONTH?2:period);
+        return (reportMask(row,now)&(1<<period))!=0;
     }
     static JSONArray reportRows(JSONArray all)throws JSONException{
         // Resolve duplicate sync revisions by stable visit ID without touching stored data.
@@ -1451,8 +1466,8 @@ public class MainActivity extends Activity {
         JSONArray unique=reportRows(all);
         for(int i=0;i<unique.length();i++){
             JSONObject row=unique.getJSONObject(i);
-            int stage=reportStage(row,now);
-            if(stage>=0&&stage<3&&!removedFrom(row,stage))counts[stage]++;
+            int mask=reportMask(row,now);
+            for(int p=0;p<counts.length;p++)if((mask&(1<<p))!=0)counts[p]++;
         }
         return counts;
     }
@@ -1536,7 +1551,7 @@ public class MainActivity extends Activity {
             Button view=monthly?action("عرض",0xffe9e3ff,0xff542bad,v->previewReport(day,visits,true,false)):null;
             if(monthly)view.setContentDescription("عرض PDF "+values[1]);
             Button remove=action("حذف",0xffffe5f0,0xffac184d,v->{
-                askVisit(monthly?"حذف زيارات الأسبوع؟":"حذف زيارات اليوم؟",values[1]+" · "+visits.size()+" زيارة","حذف","رجوع",ROSE,()->deleteWeekDay(day,visits,monthly));
+                askVisit(monthly?"حذف زيارات الأسبوع من الشهرية فقط؟":"حذف زيارات اليوم من الأسبوعية فقط؟",values[1]+" · "+visits.size()+" زيارة","حذف","رجوع",ROSE,()->deleteWeekDay(day,visits,monthly));
             });
             remove.setContentDescription("حذف زيارات "+values[1]);
             LinearLayout actions=line();actions.setPadding(dp(2),0,dp(2),0);
@@ -1976,12 +1991,6 @@ public class MainActivity extends Activity {
     static void moveIntoMonth(JSONObject item,java.time.ZonedDateTime now)throws JSONException{
         long stamp=completed(item);
         if(stamp<=0||item.has("deletedId"))throw new JSONException("Invalid visit");
-        if(removedFrom(item,2)){
-            long revision=trashRev(item,2);
-            int mask=item.optInt("removedPeriods")&~(1<<2);
-            item.put("trashRev2",revision+1).put("removedPeriods",mask);
-            if(mask==0)item.remove("trashTime");
-        }
         item.put("completedAt",stamp)
             .put("sentToMonth",scheduledDay(stamp).toEpochDay())
             .put("modified",Math.max(now.toInstant().toEpochMilli(),item.optLong("modified")+1));
@@ -2243,7 +2252,7 @@ public class MainActivity extends Activity {
             }
             LinearLayout actions=line();actions.setGravity(Gravity.CENTER);
             Button remove=action("حذف",0xffffe5f0,0xffac184d,
-                v->askVisit("حذف الزيارة؟",item.optString("person"),"حذف","رجوع",ROSE,()->deleteToday(item)));
+                v->askVisit("حذف الزيارة من اليومية فقط؟",item.optString("person"),"حذف","رجوع",ROSE,()->deleteToday(item)));
             remove.setTextSize(14);remove.setMinWidth(0);remove.setMinimumWidth(0);
             remove.setPadding(0,0,0,0);actions.addView(remove,dp(64),dp(48));
             row.addView(actions,widths[5],-1);
