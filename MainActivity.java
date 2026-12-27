@@ -144,14 +144,22 @@ public class MainActivity extends Activity {
     VisitScroll visitsGrid;
     ScrollView libraryScroll;
     java.time.LocalDate libraryDate;
-    boolean afterCutoff;
+    int displayedPhase;
+    java.time.ZonedDateTime reportSnapshot;
+    JSONArray monthRows;
+    static int reportPhase(java.time.ZonedDateTime now){
+        java.time.LocalTime t=now.toLocalTime();
+        if(t.isBefore(java.time.LocalTime.of(23,58)))return 0;
+        return now.getDayOfMonth()==now.toLocalDate().lengthOfMonth()&&
+            !t.isBefore(java.time.LocalTime.of(23,59,58))?2:1;
+    }
     void refreshLibrary(){
         if(screen<3||screen>6)return;
         java.time.ZonedDateTime now=reportClock();
-        if(!now.toLocalDate().equals(libraryDate)||afterCutoff!=(!now.toLocalTime().isBefore(java.time.LocalTime.of(23,58)))
+        if(!now.toLocalDate().equals(libraryDate)||displayedPhase!=reportPhase(now)
             ||!store().getString("rows","[]").equals(libraryRows))show(screen);
     }
-    // Keep the month list below the initial viewport, including after resizing.
+    // Show the archive directly below the summary when the active month is empty.
     final class MonthScroll extends ScrollView {
         final LinearLayout sections;
         MonthScroll(){
@@ -163,7 +171,7 @@ public class MainActivity extends Activity {
         @Override protected void onMeasure(int widthSpec,int heightSpec){
             View summary=sections.getChildAt(0);
             if(summary!=null&&MeasureSpec.getMode(heightSpec)==MeasureSpec.EXACTLY){
-                int height=Math.max(0,MeasureSpec.getSize(heightSpec)-getPaddingTop()-getPaddingBottom());
+                int height=todayReport==null||todayReport.isEmpty()?0:Math.max(0,MeasureSpec.getSize(heightSpec)-getPaddingTop()-getPaddingBottom());
                 if(summary.getMinimumHeight()!=height)summary.setMinimumHeight(height);
             }
             super.onMeasure(widthSpec,heightSpec);
@@ -171,7 +179,8 @@ public class MainActivity extends Activity {
     }
     void show(int page){
         clearVisitTap();
-        todayReport=null;
+        todayReport=null;monthRows=null;
+        if(page>=3&&page<=6)reportSnapshot=reportClock();
         boolean refreshingVisits=screen==7&&page==7;
         int visitY=refreshingVisits&&visitsPage!=null?visitsPage.getScrollY():0;
         int visitX=refreshingVisits&&visitsGrid!=null&&!visitsGrid.panes.isEmpty()
@@ -244,6 +253,8 @@ public class MainActivity extends Activity {
             
             form();
         }else if(page==3){
+            int[] counts=new int[3];
+            try{counts=reportCounts(rows(),reportSnapshot);}catch(JSONException ex){message("تعذّر قراءة الزيارات");}
             for(int i=0;i<3;i++){
                 final int n=i;
                 LinearLayout tile=new LinearLayout(this);
@@ -251,7 +262,7 @@ public class MainActivity extends Activity {
                 tile.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);tile.setGravity(Gravity.CENTER_VERTICAL);tile.setPadding(dp(18),0,dp(18),0);
                 Symbol calendar=new Symbol(i);calendar.setBackground(jewel(i,18));tile.addView(calendar,dp(48),dp(48));
                 tile.addView(text(periods[i],18,INK),new LinearLayout.LayoutParams(0,-2,1));
-                TextView badge=text(String.valueOf(total(i)),32,INK);tile.addView(badge);
+                TextView badge=text(String.valueOf(counts[i]),32,INK);tile.addView(badge);
                 tile.setOnClickListener(v->show(n+4));add(tile,Math.max(86,Math.min(126,visitHeight()/7)),14);
             }
         }else if(page==7){scanTable();dock(root);}else list(page-4);
@@ -263,8 +274,7 @@ public class MainActivity extends Activity {
         }
         if(page>=3&&page<=6){
             libraryScroll=scroll;libraryRows=store().getString("rows","[]");
-            java.time.ZonedDateTime now=reportClock();
-            libraryDate=now.toLocalDate();afterCutoff=!now.toLocalTime().isBefore(java.time.LocalTime.of(23,58));
+            libraryDate=reportSnapshot.toLocalDate();displayedPhase=reportPhase(reportSnapshot);
             if(oldY>0)scroll.post(()->scroll.scrollTo(0,oldY));
             return;
         }
@@ -1397,24 +1407,54 @@ public class MainActivity extends Activity {
         for(int p=0;p<4;p++)if(removedFrom(row,p))out.put("trashRev"+p,trashRev(row,p)+1);
         return out.put("removedPeriods",0);
     }
-    static boolean belongs(JSONObject row,int period,java.time.ZonedDateTime now){
-        if(removedFrom(row,period))return false;
+    // Use one visit record throughout. Reopening after a cutoff needs no catch-up writes.
+    static final int ARCHIVED_MONTH=4;
+    static int reportStage(JSONObject row,java.time.ZonedDateTime clock){
+        if(row.has("deletedId"))return -1;
         long stamp=completed(row);
-        if(stamp<=0)return false;
-        java.time.LocalDate date=scheduledDay(stamp);
-        java.time.LocalDate today=now.withZoneSameInstant(RIYADH).toLocalDate();
-        if(date.isAfter(today))return false;
-        if(period==2)return java.time.YearMonth.from(date).equals(java.time.YearMonth.from(today));
-        boolean sent=row.optBoolean("sentToWeek",false)||
-            !now.withZoneSameInstant(RIYADH).toLocalTime().isBefore(java.time.LocalTime.of(23,58));
-        if(period==0)return date.equals(today)&&!sent;
-        return period==1&&!row.has("sentToMonth")&&!date.isBefore(sunday(today));
+        if(stamp<=0)return -1;
+        java.time.ZonedDateTime now=clock.withZoneSameInstant(RIYADH);
+        java.time.LocalDate date=scheduledDay(stamp),today=now.toLocalDate();
+        if(date.isAfter(today))return -1;
+        int phase=reportPhase(now);
+        if(phase==2||date.getYear()!=today.getYear()||date.getMonthValue()!=today.getMonthValue())
+            return ARCHIVED_MONTH;
+        if(row.has("sentToMonth")||date.isBefore(sunday(today))||
+            (phase==1&&(today.getDayOfWeek()==java.time.DayOfWeek.SATURDAY||today.getDayOfMonth()==today.lengthOfMonth())))return 2;
+        if(date.isBefore(today)||phase==1||row.optBoolean("sentToWeek",false))return 1;
+        return 0;
     }
-    int total(int period){
-        java.time.ZonedDateTime now=reportClock();
-        int count=0;
-        try{JSONArray all=rows();for(int i=0;i<all.length();i++)if(belongs(all.getJSONObject(i),period,now))count++;}catch(JSONException ignored){}
-        return count;
+    static boolean belongs(JSONObject row,int period,java.time.ZonedDateTime now){
+        return reportStage(row,now)==period&&!removedFrom(row,period==ARCHIVED_MONTH?2:period);
+    }
+    static JSONArray reportRows(JSONArray all)throws JSONException{
+        // Resolve duplicate sync revisions by stable visit ID without touching stored data.
+        Map<String,JSONObject> latest=new LinkedHashMap<>();
+        for(int i=0;i<all.length();i++){
+            JSONObject row=all.getJSONObject(i);
+            String key;
+            try{key=visitKey(row);}
+            catch(JSONException invalidLegacyKey){key="legacy:"+i;}
+            JSONObject prior=latest.get(key);
+            if(prior==null||row.has("deletedId"))latest.put(key,row);
+            else if(!prior.has("deletedId")){
+                boolean newer=row.optLong("modified")>prior.optLong("modified");
+                latest.put(key,newer?mergeRemovals(row,prior):mergeRemovals(prior,row));
+            }
+        }
+        JSONArray unique=new JSONArray();
+        for(JSONObject row:latest.values())unique.put(row);
+        return unique;
+    }
+    static int[] reportCounts(JSONArray all,java.time.ZonedDateTime now)throws JSONException{
+        int[] counts=new int[3];
+        JSONArray unique=reportRows(all);
+        for(int i=0;i<unique.length();i++){
+            JSONObject row=unique.getJSONObject(i);
+            int stage=reportStage(row,now);
+            if(stage>=0&&stage<3&&!removedFrom(row,stage))counts[stage]++;
+        }
+        return counts;
     }
     List<JSONObject> todayReport,pendingReport;
     java.time.LocalDate reportDay,pendingDay;
@@ -2002,14 +2042,14 @@ public class MainActivity extends Activity {
         }
         return days;
     }
-    static Map<java.time.YearMonth,List<JSONObject>> archiveMonths(JSONArray all,java.time.LocalDate today)throws JSONException{
+    static Map<java.time.YearMonth,List<JSONObject>> archiveMonths(JSONArray all,java.time.ZonedDateTime now)throws JSONException{
         Map<java.time.YearMonth,List<JSONObject>> groups=new TreeMap<>(Collections.reverseOrder());
         for(int i=0;i<all.length();i++){
             JSONObject item=all.getJSONObject(i);
             long stamp=completed(item);
-            if(stamp<=0||item.has("deletedId")||removedFrom(item,2))continue;
+            if(!belongs(item,ARCHIVED_MONTH,now))continue;
             java.time.YearMonth key=java.time.YearMonth.from(scheduledDay(stamp));
-            if(!scheduledDay(stamp).isAfter(today))groups.computeIfAbsent(key,k->new ArrayList<>()).add(item);
+            groups.computeIfAbsent(key,k->new ArrayList<>()).add(item);
         }
         for(List<JSONObject> entries:groups.values())entries.sort((a,b)->Long.compare(completed(a),completed(b)));
         return groups;
@@ -2024,7 +2064,8 @@ public class MainActivity extends Activity {
         head.addView(text("الإجراء",15,0xff47288c),new LinearLayout.LayoutParams(0,-1,1));
         grid.addView(head,-1,dp(44));
         try{
-            Map<java.time.YearMonth,List<JSONObject>> history=archiveMonths(rows(),reportDay);
+            Map<java.time.YearMonth,List<JSONObject>> history=archiveMonths(monthRows,reportSnapshot);
+            monthRows=null;
             if(history.isEmpty())grid.addView(text("لا توجد زيارات سابقة",14,SLATE),-1,dp(52));
             int n=0;
             for(Map.Entry<java.time.YearMonth,List<JSONObject>> e:history.entrySet()){
@@ -2044,8 +2085,10 @@ public class MainActivity extends Activity {
     static int archivePages(int count){return Math.max(1,(count+33)/34);}
     void archivePdf(android.graphics.pdf.PdfDocument pdf,List<JSONObject> entries,java.time.LocalDate day,boolean daily){
         int pages=archivePages(entries.size()),limit=(entries.size()+pages-1)/pages;
-        int[] x={22,124,275,394,529,655,919,968};
+        int[] x=daily?new int[]{22,124,275,394,529,655,919,968}:new int[]{22,118,248,350,475,579,797,920,968};
+        java.time.format.DateTimeFormatter dateFmt=java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US);
         String[] names={"مبلغ الزيارة","نوع الزيارة","رقم الزيارة","رقم الجوال","المنطقة","الاسم","الرقم"};
+        if(!daily)names=new String[]{"مبلغ الزيارة","نوع الزيارة","رقم الزيارة","رقم الجوال","المنطقة","الاسم","تاريخ التنفيذ","الرقم"};
         for(int p=0;p<pages;p++){
             android.graphics.pdf.PdfDocument.Page sheet=pdf.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(990,1200,p+1).create());
             try{
@@ -2063,9 +2106,14 @@ public class MainActivity extends Activity {
                     if(r>0){
                         JSONObject item=entries.get(first+r-1);
                         values=new String[]{visitIncome(item)+" ريال",item.optString("program"),item.optString("num"),displayPhone(item.optString("phone")),item.optString("city"),item.optString("person"),String.valueOf(first+r)};
+                        if(!daily){
+                            values=Arrays.copyOf(values,8);
+                            values[7]=values[6];
+                            values[6]=dateFmt.format(scheduledDay(completed(item)));
+                        }
                     }
                     ink.setTypeface(r==0?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
-                    for(int j=0;j<7;j++)reportText(c,ink,values[j],(x[j]+x[j+1])/2f,top+step/2f,x[j+1]-x[j]-10,16);
+                    for(int j=0;j<values.length;j++)reportText(c,ink,values[j],(x[j]+x[j+1])/2f,top+step/2f,x[j+1]-x[j]-10,16);
                 }
                 int end=88+(count+1)*step;ink.setColor(0xffb9bbd5);
                 for(int pos:x)c.drawLine(pos,88,pos,end,ink);
@@ -2190,10 +2238,12 @@ public class MainActivity extends Activity {
         }
     }
     void list(int period){
-        java.time.ZonedDateTime now=reportClock();
+        java.time.ZonedDateTime now=reportSnapshot;
         try{
             JSONArray all=rows(); int count=0;
             if(period>=0&&period<=2){
+                all=reportRows(all);
+                if(period==2)monthRows=all;
                 List<JSONObject> today=new ArrayList<>();
                 for(int i=0;i<all.length();i++)if(belongs(all.getJSONObject(i),period,now))today.add(all.getJSONObject(i));
                 todayReport=today;reportDay=now.toLocalDate();
@@ -3816,10 +3866,12 @@ public class MainActivity extends Activity {
             refreshLibrary();
             java.time.ZonedDateTime boundary=now.toLocalDate().atTime(23,58).atZone(RIYADH);
             if(!now.isBefore(boundary))boundary=now.toLocalDate().atTime(23,59).atZone(RIYADH);
+            if(!now.isBefore(boundary)&&now.getDayOfMonth()==now.toLocalDate().lengthOfMonth())
+                boundary=now.toLocalDate().atTime(23,59,58).atZone(RIYADH);
             if(!now.isBefore(boundary))boundary=now.toLocalDate().atTime(23,59,59).atZone(RIYADH);
             if(!now.isBefore(boundary))boundary=now.toLocalDate().plusDays(1).atStartOfDay(RIYADH);
-            long delay=java.time.Duration.between(now,boundary).toMillis();
-            getWindow().getDecorView().postDelayed(this,delay+50);
+            long delay=Math.max(0,java.time.Duration.between(reportClock(),boundary).toMillis());
+            getWindow().getDecorView().postDelayed(this,delay+1);
         }
     };
     @Override protected void onResume(){
