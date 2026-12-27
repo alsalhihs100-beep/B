@@ -109,6 +109,7 @@ public class MainActivity extends Activity {
                 pendingDay=(java.time.LocalDate)((Object[])retained)[2];
                 pendingArchive=(Boolean)((Object[])retained)[3];
                 pendingDaily=(Boolean)((Object[])retained)[4];
+                pendingWeekly=(Boolean)((Object[])retained)[5];
             }
             laptop=saved.getBoolean("laptop",true);if(saved.getStringArray("blocks")!=null)blocks=saved.getStringArray("blocks");
             for(int i=0;i<saved.getInt("count");i++)drafts.add(saved.getStringArray("s"+i));
@@ -169,6 +170,7 @@ public class MainActivity extends Activity {
         }
     }
     void show(int page){
+        clearVisitTap();
         todayReport=null;
         boolean refreshingVisits=screen==7&&page==7;
         int visitY=refreshingVisits&&visitsPage!=null?visitsPage.getScrollY():0;
@@ -1449,7 +1451,7 @@ public class MainActivity extends Activity {
         TextView total=text("الزيارات المنفذة  "+rows.size(),17,0xff552eb5);
         total.setBackground(panel(0xcce3dcff,24));add(total,48,12);
         LinearLayout grid=column();grid.setBackground(frost(18));grid.setClipToOutline(true);
-        float[] widths=monthly?new float[]{.82f,1.69f,.66f,1.58f}:new float[]{.82f,1.32f,.73f,1.58f};
+        float[] widths=monthly?new float[]{.82f,1.69f,.66f,1.58f}:new float[]{.92f,1.49f,.85f,.88f};
         LinearLayout head=line();head.setBackgroundColor(0xffdfd9ff);
         String[] names={monthly?"الأسبوع":"اليوم","التاريخ","المنفذة","الإجراءات"};
         for(int i=0;i<4;i++)head.addView(gridText(names[i],14,0xff47288c,false),new LinearLayout.LayoutParams(0,-1,widths[i]));
@@ -1476,16 +1478,16 @@ public class MainActivity extends Activity {
                 }else cell=gridText(values[j],15,j==2?0xff552eb5:INK,j==1);
                 row.addView(cell,new LinearLayout.LayoutParams(0,-1,widths[j]));
             }
-            Button view=action("عرض",0xffe9e3ff,0xff542bad,v->previewReport(day,monthly?visits:rows,monthly,false));
-            view.setContentDescription(monthly?"عرض PDF "+values[1]:"عرض ملخص الأسبوع");
+            Button view=monthly?action("عرض",0xffe9e3ff,0xff542bad,v->previewReport(day,visits,true,false)):null;
+            if(monthly)view.setContentDescription("عرض PDF "+values[1]);
             Button remove=action("حذف",0xffffe5f0,0xffac184d,v->{
                 askVisit(monthly?"حذف زيارات الأسبوع؟":"حذف زيارات اليوم؟",values[1]+" · "+visits.size()+" زيارة","حذف","رجوع",ROSE,()->deleteWeekDay(day,visits,monthly));
             });
             remove.setContentDescription("حذف زيارات "+values[1]);
             LinearLayout actions=line();actions.setPadding(dp(2),0,dp(2),0);
-            for(Button button:new Button[]{view,remove}){
-                button.setTextSize(!monthly&&button==view?15:13);button.setMinWidth(0);button.setMinimumWidth(0);button.setPadding(0,0,0,0);
-                actions.addView(button,new LinearLayout.LayoutParams(0,dp(48),!monthly&&button==view?1.35f:1f));
+            for(Button button:monthly?new Button[]{view,remove}:new Button[]{remove}){
+                button.setTextSize(13);button.setMinWidth(0);button.setMinimumWidth(0);button.setPadding(0,0,0,0);
+                actions.addView(button,new LinearLayout.LayoutParams(0,dp(48),1f));
                 if(button==view)actions.addView(new View(this),dp(4),1);
             }
             row.addView(actions,new LinearLayout.LayoutParams(0,-1,widths[3]));grid.addView(row,-1,dp(62));
@@ -1544,12 +1546,12 @@ public class MainActivity extends Activity {
             }catch(JSONException e){message("تعذّر حذف الزيارات");}
         }
     }
-    boolean pendingArchive,pendingDaily;
-    void saveReport(List<JSONObject> entries,java.time.LocalDate day,boolean archive,boolean daily){
-            pendingDaily=daily;pendingArchive=archive;
+    boolean pendingArchive,pendingDaily,pendingWeekly;
+    void saveReport(List<JSONObject> entries,java.time.LocalDate day,boolean archive,boolean daily,boolean weekly){
+            pendingWeekly=weekly;pendingDaily=daily;pendingArchive=archive;
             pendingReport=entries;pendingDay=day;
             Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/pdf").putExtra(Intent.EXTRA_TITLE,(daily?"زيارات اليوم ":"زيارات الشهر ")+day+".pdf");
+                .setType("application/pdf").putExtra(Intent.EXTRA_TITLE,(daily?"زيارات اليوم ":weekly?"زيارات الأسبوع ":"زيارات الشهر ")+day+".pdf");
             try{startActivityForResult(create,97);}
             catch(Exception e){pendingReport=null;message("تعذّر فتح نافذة الحفظ");}
     }
@@ -1687,8 +1689,8 @@ public class MainActivity extends Activity {
         }
         {
             if(!archive){prev.setVisibility(View.GONE);next.setVisibility(View.GONE);}
-            if(fullMonth||archive)bar.addView(action("حفظ PDF",0xffe9e3ff,INK,v->{
-                dialog.dismiss();saveReport(visits,day,archive,daily);
+            if(fullMonth||archive||reportScreen==5)bar.addView(action("حفظ PDF",0xffe9e3ff,INK,v->{
+                dialog.dismiss();saveReport(visits,day,archive,daily,reportScreen==5);
             }),new LinearLayout.LayoutParams(0,dp(48),1));
         }
         box.addView(bar,-1,-2);
@@ -1886,6 +1888,14 @@ public class MainActivity extends Activity {
         if(bottom==10)return;
         LinearLayout bar=line();bar.setBackground(frost(22));bar.setPadding(dp(8),dp(8),dp(8),dp(8));
         if(weekly){
+            Button pdf=action("PDF",0xffe6e0ff,0xff46279d,v->{
+                if(screen==5&&readyReport())previewReport(reportDay,todayReport,false,false);
+            });
+            pdf.setContentDescription("معاينة وحفظ PDF زيارات الأسبوع");
+            FrameLayout.LayoutParams weeklyPdf=new FrameLayout.LayoutParams(dp(112),dp(48),Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+            weeklyPdf.bottomMargin=dp(bottom);
+            root.addView(pdf,weeklyPdf);
+            area.bottomMargin=dp(bottom+56);
             bar.addView(action("نقل إلى الزيارات الشهرية",0xff493cc0,WHITE,v->confirmTransfer()),-1,-1);
         }
         else bar.addView(action("PDF",0xffe6e0ff,0xff46279d,v->{
@@ -1946,7 +1956,7 @@ public class MainActivity extends Activity {
         }
     }
     void exportResult(Uri uri){
-        List<JSONObject> entries=pendingReport;java.time.LocalDate day=pendingDay;boolean archive=pendingArchive,daily=pendingDaily;
+        List<JSONObject> entries=pendingReport;java.time.LocalDate day=pendingDay;boolean archive=pendingArchive,daily=pendingDaily,weekly=pendingWeekly;
         pendingReport=null;pendingDay=null;
         if(uri==null)return;
         if(entries==null||day==null){message("أعد اختيار PDF لحفظ التقرير");return;}
@@ -1955,7 +1965,7 @@ public class MainActivity extends Activity {
                 android.graphics.pdf.PdfDocument pdf=new android.graphics.pdf.PdfDocument();
                 try(OutputStream out=getContentResolver().openOutputStream(uri,"w")){
                     if(out==null)throw new IOException();
-                    if(archive)archivePdf(pdf,entries,day,daily);else summaryPdf(pdf,entries,true);
+                    if(archive)archivePdf(pdf,entries,day,daily);else summaryPdf(pdf,entries,!weekly);
                     pdf.writeTo(out);
                 }finally{pdf.close();}
                 runOnUiThread(()->message("تم حفظ ملف PDF"));
@@ -2093,7 +2103,7 @@ public class MainActivity extends Activity {
         }finally{pdf.finishPage(page);}
     }
     @Override public Object onRetainNonConfigurationInstance(){
-        return new Object[]{profile,pendingReport,pendingDay,pendingArchive,pendingDaily};
+        return new Object[]{profile,pendingReport,pendingDay,pendingArchive,pendingDaily,pendingWeekly};
     }
     void deleteToday(JSONObject source){
         if(screen!=4)return;
@@ -2135,8 +2145,8 @@ public class MainActivity extends Activity {
         LinearLayout grid=column();grid.setBackground(frost(18));grid.setClipToOutline(true);
         HorizontalScrollView pane=visitPane(grid);pane.setHorizontalScrollBarEnabled(true);
         add(pane,-1,18);
-        int[] widths={36,175,92,130,96,145};
-        int extra=Math.max(0,getResources().getDisplayMetrics().widthPixels-body.getPaddingLeft()-body.getPaddingRight()-dp(674));
+        int[] widths={36,175,92,130,96,80};
+        int extra=Math.max(0,getResources().getDisplayMetrics().widthPixels-body.getPaddingLeft()-body.getPaddingRight()-dp(609));
         String[] titles={"#","الاسم","المدينة","الجوال","رقم الزيارة","الإجراءات"};
         LinearLayout head=line();head.setBackgroundColor(0xffdfd9ff);
         for(int i=0;i<6;i++){
@@ -2155,15 +2165,10 @@ public class MainActivity extends Activity {
                 label.setTooltipText(values[j]);row.addView(label,widths[j+1],-1);
             }
             LinearLayout actions=line();actions.setGravity(Gravity.CENTER);
-            Button view=action("عرض",0xffe9e3ff,0xff542bad,
-                v->previewReport(day,Collections.singletonList(item),false,false,true));
             Button remove=action("حذف",0xffffe5f0,0xffac184d,
                 v->askVisit("حذف الزيارة؟",item.optString("person"),"حذف","رجوع",ROSE,()->deleteToday(item)));
-            for(Button btn:new Button[]{view,remove}){
-                btn.setTextSize(14);btn.setMinWidth(0);btn.setMinimumWidth(0);
-                btn.setPadding(0,0,0,0);actions.addView(btn,dp(64),dp(48));
-                if(btn==view)actions.addView(new View(this),dp(6),1);
-            }
+            remove.setTextSize(14);remove.setMinWidth(0);remove.setMinimumWidth(0);
+            remove.setPadding(0,0,0,0);actions.addView(remove,dp(64),dp(48));
             row.addView(actions,widths[5],-1);
             grid.addView(row,-1,dp(64));
             View separator=new View(this);separator.setBackgroundColor(0xffdfdbfa);grid.addView(separator,-1,dp(1));
@@ -3805,7 +3810,7 @@ public class MainActivity extends Activity {
         super.onResume();
         dayTick.run();
     }
-    @Override protected void onPause(){getWindow().getDecorView().removeCallbacks(dayTick);super.onPause();}
+    @Override protected void onPause(){clearVisitTap();getWindow().getDecorView().removeCallbacks(dayTick);super.onPause();}
     static java.time.LocalDate scheduledDay(long stamp){
         return java.time.Instant.ofEpochMilli(stamp).atZone(RIYADH).toLocalDate();
     }
@@ -4022,22 +4027,39 @@ public class MainActivity extends Activity {
             }
         }
     }
-    void visitTouch(View cell,HorizontalScrollView pane){
+    View pendingVisitCell;
+    Runnable pendingVisitAction;
+    void clearVisitTap(){
+        if(pendingVisitCell!=null)pendingVisitCell.removeCallbacks(pendingVisitAction);
+        pendingVisitCell=null;pendingVisitAction=null;
+    }
+    void visitTouch(View cell,HorizontalScrollView pane,LinearLayout row,boolean phone){
         cell.setOnTouchListener(new View.OnTouchListener(){
             float x,y;
             int start;
-            boolean drag,moved,held;
+            boolean drag,moved,held,second;
+            long firstUp;
+            final int radius=ViewConfiguration.get(MainActivity.this).getScaledDoubleTapSlop();
+            final int timeout=ViewConfiguration.getDoubleTapTimeout();
+            final Runnable single=()->{
+                if(pendingVisitCell!=cell)return;
+                clearVisitTap();
+                if(phone&&cell.isClickable()&&screen==7&&cell.isShown()&&cell.hasWindowFocus())cell.performClick();
+            };
             final int slop=ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
             final Runnable select=()->{
                 if(!moved&&screen==7&&cell.isShown()&&cell.hasWindowFocus()){
                     held=true;
-                    cell.performLongClick();
+                    if(cell.isLongClickable())cell.performLongClick();
                 }
             };
             public boolean onTouch(View v,MotionEvent event){
                 float dx=x-event.getRawX(),dy=y-event.getRawY();
                 switch(event.getActionMasked()){
                     case MotionEvent.ACTION_DOWN:
+                        second=pendingVisitCell==cell&&event.getEventTime()-firstUp<=timeout
+                            &&dx*dx+dy*dy<=radius*radius;
+                        clearVisitTap();
                         x=event.getRawX();y=event.getRawY();drag=moved=held=false;
                         if(pane!=null)start=pane.getScrollX();
                         v.removeCallbacks(select);
@@ -4054,7 +4076,14 @@ public class MainActivity extends Activity {
                         break;
                     case MotionEvent.ACTION_UP:
                         v.removeCallbacks(select);
-                        if(!held&&!moved&&v.isClickable())v.performClick();
+                        if(!held&&!moved&&dx*dx+dy*dy<=slop*slop&&screen==7&&v.isShown()&&v.hasWindowFocus()){
+                            if(second)markVisit(row);
+                            else{
+                                firstUp=event.getEventTime();
+                                pendingVisitCell=v;pendingVisitAction=single;
+                                v.postDelayed(single,timeout);
+                            }
+                        }
                         break;
                     case MotionEvent.ACTION_POINTER_DOWN:
                     case MotionEvent.ACTION_CANCEL:
@@ -4511,7 +4540,7 @@ public class MainActivity extends Activity {
         pane.addView(content,new FrameLayout.LayoutParams(-2,-2));
         return pane;
     }
-    void bindVisitProgram(TextView cell,JSONObject row){
+    void bindVisitProgram(TextView cell,JSONObject row,LinearLayout visitRow){
         String value=visibleValue(row.optString("program"));
         cell.setText(value);
         cell.setContentDescription("نوع الزيارة "+value+"، اضغط مطولًا للتعديل");
@@ -4519,7 +4548,7 @@ public class MainActivity extends Activity {
             if(screen==7&&!reading&&cell.isShown())chooseVisitProgram(cell,row);
             return true;
         });
-        visitTouch(cell,null);
+        visitTouch(cell,null,visitRow,false);
     }
     void chooseVisitProgram(TextView cell,JSONObject source){
         LinearLayout list=column();
@@ -4663,8 +4692,11 @@ public class MainActivity extends Activity {
                     String title=captions[k];
                     group.setContentDescription(title+" "+values[k]+"، اضغط مطولًا للتعديل");
                     group.setOnLongClickListener(v->{editVisitField(group,r,fieldKey,title);return true;});
-                }else group.setOnLongClickListener(v->{markVisit(row);return true;});
-                visitTouch(group,k<2?details:null);
+                }else{
+                    group.setContentDescription("الصف "+values[k]+"، اضغط مرتين للتظليل أو إلغائه");
+                    group.setOnClickListener(v->markVisit(row)); // Accessibility activation
+                }
+                visitTouch(group,k<2?details:null,row,k==3);
                 if(k==1||k==2||k==4){
                     group.setEllipsize(android.text.TextUtils.TruncateAt.END);
 
@@ -4672,7 +4704,7 @@ public class MainActivity extends Activity {
                 gridCell(k<2?identity:row,group,widths[k]);
             }
             TextView program=gridText("",14,0xff182950,false);
-            bindVisitProgram(program,r);
+            bindVisitProgram(program,r,row);
             gridCell(row,program,widths[5]);
             visitButtons(row,r,widths);
             tintVisit(row,false);
