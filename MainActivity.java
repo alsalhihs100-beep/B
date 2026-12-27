@@ -2444,7 +2444,7 @@ public class MainActivity extends Activity {
         String[] prior;
         int priorToken;
         final Set<String> seen=new HashSet<>();
-        final java.util.concurrent.ExecutorService labels=java.util.concurrent.Executors.newSingleThreadExecutor();
+        final java.util.concurrent.ExecutorService labels=java.util.concurrent.Executors.newFixedThreadPool(2);
         final java.util.concurrent.ExecutorService reader=java.util.concurrent.Executors.newSingleThreadExecutor();
 
         int px(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
@@ -2538,7 +2538,7 @@ public class MainActivity extends Activity {
         protected void onPause(){active=false;release();super.onPause();}
         protected void onDestroy(){
             
-            reader.execute(()->{labels.shutdown();if(arabic!=null)arabic.recycle();if(numeric!=null)numeric.recycle();});
+            reader.execute(()->{labels.shutdown();if(names!=null)names.recycle();if(arabic!=null)arabic.recycle();if(numeric!=null)numeric.recycle();});
             reader.shutdown();super.onDestroy();
         }
         public void onSurfaceTextureAvailable(SurfaceTexture s,int w,int h){open();}
@@ -2627,7 +2627,7 @@ public class MainActivity extends Activity {
                 cam.startPreview();
             }catch(Exception e){release();hint.setText("تعذر فتح الكاميرا. ارجع واختر صورة من الجهاز");}
         }
-        com.googlecode.tesseract.android.TessBaseAPI arabic,numeric;
+        com.googlecode.tesseract.android.TessBaseAPI arabic,numeric,names;
         void warmReader()throws IOException{
             if(arabic==null||numeric==null){
                 String path=prepareModels(this,true).getAbsolutePath()+"/";
@@ -2638,6 +2638,16 @@ public class MainActivity extends Activity {
                 if(numeric==null){
                     numeric=new com.googlecode.tesseract.android.TessBaseAPI();
                     if(!numeric.init(path,"eng")){numeric.recycle();numeric=null;throw new IOException();}
+                }
+                android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);
+                if(names==null&&Runtime.getRuntime().availableProcessors()>=4&&manager!=null&&!manager.isLowRamDevice()){
+                    try{
+                        names=new com.googlecode.tesseract.android.TessBaseAPI();
+                        if(!names.init(path,"ara"))throw new IOException();
+                    }catch(IOException|RuntimeException|OutOfMemoryError e){
+                        if(names!=null)names.recycle();
+                        names=null;
+                    }
                 }
             }
         }
@@ -2716,7 +2726,7 @@ public class MainActivity extends Activity {
             int scale=height<18?4:height<26?3:height<64?2:1;
             Bitmap large=Bitmap.createScaledBitmap(small,width*scale,height*scale,true);
             try{
-                com.googlecode.tesseract.android.TessBaseAPI api=number?numeric:arabic;
+                com.googlecode.tesseract.android.TessBaseAPI api=number?numeric:(person&&names!=null?names:arabic);
                 synchronized(api){
                 api.setImage(large);api.setPageSegMode(number?7:13);
                 String raw=api.getUTF8Text();
@@ -2809,6 +2819,9 @@ public class MainActivity extends Activity {
             return null;
         }
 
+        static boolean isCityLabel(String value){
+            return value.contains("مدين")||value.contains(":")||value.contains("：");
+        }
         String[] card(byte[] gray,int w,int h,int left,int top,int width,int height,int token)throws IOException{
             ArrayList<int[]> lines=CardLines.find(gray,w,h,left,top,width,height);cardLines=lines.size();
             String[] known=null;
@@ -2831,15 +2844,18 @@ public class MainActivity extends Activity {
                 if(token!=generation)return null;
                 final int[] personBox=name;
                 warmReader();
-                // Each worker owns its own OCR engine. Finish both before reusing this frame.
-                String[] fields=new String[2];
-                java.util.concurrent.Future<String> words=labels.submit(()->{
-                    fields[0]=readLine(gray,w,h,city,TEXT);
-                    if(!fields[0].contains("مدين")&&!fields[0].contains(":")&&!fields[0].contains("："))return "";
-                    return readLine(gray,w,h,personBox,TEXT,true);
+                // Keep the original sequential Arabic path on low-memory devices.
+                String[] fallbackName={""};
+                java.util.concurrent.Future<String> cityJob=labels.submit(()->{
+                    String value=readLine(gray,w,h,city,TEXT);
+                    if(names==null&&isCityLabel(value))fallbackName[0]=readLine(gray,w,h,personBox,TEXT,true);
+                    return value;
                 });
+                java.util.concurrent.Future<String> nameJob=null;
+                String label,rawName="";
                 String visit,mobile;
                 try{
+                    if(names!=null)nameJob=labels.submit(()->readLine(gray,w,h,personBox,TEXT,true));
                     visit=readLine(gray,w,h,id,VISIT);
                     if(visit.isEmpty())continue;
                     if(seen.contains(visit)){known=new String[]{"","",visit,"",""};continue;}
@@ -2848,10 +2864,15 @@ public class MainActivity extends Activity {
                         if(target>=ratio+12)requestedZoom=target;
                     }
                     mobile=localNumber(digits(readLine(gray,w,h,phone,MOBILE)),true);
-                }finally{fields[1]=joinText(words);}
+                }finally{
+                    // Drain both workers before enhancing or reusing the frame, even on early exits.
+                    try{label=joinText(cityJob);}
+                    finally{if(nameJob!=null)rawName=joinText(nameJob);}
+                }
                 if(mobile==null||mobile.length()!=10)continue;
-                String label=fields[0];
-                String person=cleanArabic(fields[1],false);
+                if(!isCityLabel(label))continue;
+                if(nameJob==null)rawName=fallbackName[0];
+                String person=cleanArabic(rawName,false);
                 if(!person.contains(" ")||person.matches(".*(?:الزيارة|الجوال|المدينة|رقم|الاسم|تخزين).*"))continue;
                 return new String[]{person,cleanArabic(label,true),visit,mobile,""};
             }
