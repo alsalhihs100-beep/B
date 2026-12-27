@@ -1447,9 +1447,24 @@ public class MainActivity extends Activity {
         String[] labels={"الأول","الثاني","الثالث","الرابع","الخامس","السادس"};
         return number>=0&&number<labels.length?labels[(int)number]:"السابق";
     }
+    static String workWeekLabel(java.time.LocalDate date){
+        java.time.LocalDate start=sunday(date);
+        java.time.format.DateTimeFormatter fmt=java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US);
+        return "من الأحد \u2066"+start.format(fmt)+"\u2069 إلى الخميس \u2066"+start.plusDays(4).format(fmt)+"\u2069";
+    }
+    void weekBanner(){
+        TextView range=text(workWeekLabel(reportDay),16,0xff552eb5);
+        range.setTextDirection(View.TEXT_DIRECTION_RTL);
+        range.setPadding(dp(8),0,dp(8),0);
+        range.setMaxLines(2);
+        range.setAutoSizeTextTypeUniformWithConfiguration(11,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        range.setBackground(panel(0xcce3dcff,24));add(range,48,12);
+    }
     void weekTable(List<JSONObject> rows,boolean monthly){
-        TextView total=text("الزيارات المنفذة  "+rows.size(),17,0xff552eb5);
-        total.setBackground(panel(0xcce3dcff,24));add(total,48,12);
+        if(monthly){
+            TextView total=text("الزيارات المنفذة  "+rows.size(),17,0xff552eb5);
+            total.setBackground(panel(0xcce3dcff,24));add(total,48,12);
+        }
         LinearLayout grid=column();grid.setBackground(frost(18));grid.setClipToOutline(true);
         float[] widths=monthly?new float[]{.82f,1.69f,.66f,1.58f}:new float[]{.92f,1.49f,.85f,.88f};
         LinearLayout head=line();head.setBackgroundColor(0xffdfd9ff);
@@ -2182,6 +2197,7 @@ public class MainActivity extends Activity {
                 List<JSONObject> today=new ArrayList<>();
                 for(int i=0;i<all.length();i++)if(belongs(all.getJSONObject(i),period,now))today.add(all.getJSONObject(i));
                 todayReport=today;reportDay=now.toLocalDate();
+                if(period==1)weekBanner();
                 if(!today.isEmpty()){
                     today.sort((a,b)->Long.compare(completed(b),completed(a)));
                     if(period>0)weekTable(today,period==2);else todayTable(today,reportDay);return;
