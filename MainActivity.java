@@ -2386,10 +2386,18 @@ public class MainActivity extends Activity {
             int step=Math.max(2,width/95),start=-1,end=-1;
             int[] ink=new int[width];
             for(int y=0;y<=height;y++){
-                int n=0;
+                int n=0,run=0,last=-width,first=0;
                 for(int x=step;y<height&&x<width-step;x++){
                     int i=(y+y0)*w+x+x0,v=p[i]&255;
-                    if((p[i-step]&255)>v+14&&(p[i+step]&255)>v+14){n++;ink[x]=y+1;}
+                    if((p[i-step]&255)>v+14&&(p[i+step]&255)>v+14){
+                        // Count a single text cluster. A badge to its right must not
+                        // bridge the blank rows between the heading and the name.
+                        if(x-last>Math.max(2,width/14)){run=0;first=x;}
+                        last=x;
+                        run++;
+                        if(x-first>=width/18)n=Math.max(n,run);
+                        ink[x]=y+1;
+                    }
                 }
                 if(n>=Math.max(8,width/44)){
                     if(start<0)start=y;
@@ -2702,8 +2710,16 @@ public class MainActivity extends Activity {
             return phone!=null&&phone.length()==10;
         }
         String readLine(byte[] gray,int w,int h,int[] line,int field)throws IOException{
+            return readLine(gray,w,h,line,field,false);
+        }
+        String readLine(byte[] gray,int w,int h,int[] line,int field,boolean person)throws IOException{
             boolean number=field!=TEXT;
             int[] b=CardLines.box(line,w,h);
+            // Keep the dots and hamza outside the dense baseline of short Arabic rows.
+            if(person && line[3]-line[1]<w/30){
+                b[1]=Math.max(0,b[1]-w/110);
+                b[3]=Math.min(h,b[3]+w/150);
+            }
             int width=b[2]-b[0],height=b[3]-b[1];
             int[] hist=new int[256],rgb=new int[width*height];
             for(int y=0;y<height;y++)for(int x=0;x<width;x++)
@@ -2732,7 +2748,8 @@ public class MainActivity extends Activity {
                     int lw=large.getWidth(),lh=large.getHeight();
                     int[] mask=new int[lw*lh];
                     large.getPixels(mask,0,lw,0,0,lw,lh);
-                    for(int i=0;i<mask.length;i++)mask[i]=(mask[i]&255)>155?0xffffffff:0xff000000;
+                    int threshold=width<100?135:155;
+                    for(int i=0;i<mask.length;i++)mask[i]=(mask[i]&255)>threshold?0xffffffff:0xff000000;
                     Bitmap binary=Bitmap.createBitmap(mask,lw,lh,Bitmap.Config.ARGB_8888);
                     try{
                         api.setPageSegMode(13);api.setImage(binary);
@@ -2840,7 +2857,7 @@ public class MainActivity extends Activity {
                 java.util.concurrent.Future<String> words=labels.submit(()->{
                     fields[0]=readLine(gray,w,h,city,TEXT);
                     if(!fields[0].contains("مدين")&&!fields[0].contains(":")&&!fields[0].contains("："))return "";
-                    return readLine(gray,w,h,personBox,TEXT);
+                    return readLine(gray,w,h,personBox,TEXT,true);
                 });
                 String visit,mobile;
                 try{
