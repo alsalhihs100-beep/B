@@ -1756,7 +1756,7 @@ public class MainActivity extends Activity {
             try{
                 file=File.createTempFile("day-",".pdf",getCacheDir());
                 android.graphics.pdf.PdfDocument pdf=new android.graphics.pdf.PdfDocument();
-                try(OutputStream output=new FileOutputStream(file)){if(archive)archivePdf(pdf,visits,day,daily);else summaryPdf(pdf,visits,fullMonth);pdf.writeTo(output);}finally{pdf.close();}
+                try(OutputStream output=new FileOutputStream(file)){if(archive)archivePdf(pdf,visits,day,daily);else summaryPdf(pdf,visits,fullMonth,monthly&&!fullMonth);pdf.writeTo(output);}finally{pdf.close();}
                 android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(file,android.os.ParcelFileDescriptor.MODE_READ_ONLY);
                 android.graphics.pdf.PdfRenderer result;
                 try{result=new android.graphics.pdf.PdfRenderer(fd);}catch(Exception ex){fd.close();throw ex;}
@@ -2020,7 +2020,7 @@ public class MainActivity extends Activity {
                 android.graphics.pdf.PdfDocument pdf=new android.graphics.pdf.PdfDocument();
                 try(OutputStream out=getContentResolver().openOutputStream(uri,"w")){
                     if(out==null)throw new IOException();
-                    if(archive)archivePdf(pdf,entries,day,daily);else summaryPdf(pdf,entries,!weekly);
+                    if(archive)archivePdf(pdf,entries,day,daily);else summaryPdf(pdf,entries,!weekly,false);
                     pdf.writeTo(out);
                 }finally{pdf.close();}
                 runOnUiThread(()->message("تم حفظ ملف PDF"));
@@ -2127,7 +2127,15 @@ public class MainActivity extends Activity {
             }finally{pdf.finishPage(sheet);}
         }
     }
-    void summaryPdf(android.graphics.pdf.PdfDocument pdf,List<JSONObject> entries,boolean fullMonth){
+    String monthWeekHeading(java.time.LocalDate visitDate){
+        java.time.LocalDate start=sunday(visitDate);
+        java.time.LocalDate[] limits=monthRange(start,visitDate);
+        java.time.format.DateTimeFormatter fmt=java.time.format.DateTimeFormatter.ofPattern("d-M-uuuu",Locale.US);
+        String from=weekNames[limits[0].getDayOfWeek().getValue()-1]+" \u2066"+limits[0].format(fmt)+"\u2069";
+        String to=weekNames[limits[1].getDayOfWeek().getValue()-1]+" \u2066"+limits[1].format(fmt)+"\u2069";
+        return "الأسبوع "+weekOrdinal(start,visitDate)+" ("+(limits[0].equals(limits[1])?from:"من "+from+" إلى "+to)+")";
+    }
+    void summaryPdf(android.graphics.pdf.PdfDocument pdf,List<JSONObject> entries,boolean fullMonth,boolean monthWeek){
         TreeMap<java.time.LocalDate,Integer> days=summaryDays(entries);
         java.time.LocalDate first=days.firstKey();
         android.graphics.pdf.PdfDocument.Page page=pdf.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(595,842,1).create());
@@ -2137,9 +2145,15 @@ public class MainActivity extends Activity {
             pen.setStrokeWidth(.8f);pen.setTypeface(Typeface.DEFAULT_BOLD);
             reportText(c,pen,fullMonth?"زيارات الشهر":"زيارات الأسبوع",297,49,530,28);
             for(int y:new int[]{85,88,142,145})c.drawLine(22,y,573,y,pen);
-            String month=first.format(java.time.format.DateTimeFormatter.ofPattern("MMMM",new Locale("ar")))+" "+first.getYear();
-            reportText(c,pen,month,458,115,225,18);
-            reportText(c,pen,"إجمالي الزيارات المنفذة "+entries.size(),141,115,235,16);
+            String total="إجمالي الزيارات المنفذة "+entries.size();
+            if(monthWeek){
+                reportText(c,pen,monthWeekHeading(first),297.5f,103,535,18);
+                reportText(c,pen,total,297.5f,129,535,15);
+            }else{
+                String month=first.format(java.time.format.DateTimeFormatter.ofPattern("MMMM",new Locale("ar")))+" "+first.getYear();
+                reportText(c,pen,month,458,115,225,18);
+                reportText(c,pen,total,141,115,235,16);
+            }
             int[] x={22,222,367,510,573};
             float step=Math.min(48f,580f/(days.size()+1));
             float size=Math.min(17f,step*.62f);
