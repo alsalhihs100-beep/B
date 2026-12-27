@@ -108,6 +108,7 @@ public class MainActivity extends Activity {
                 pendingReport=(List<JSONObject>)((Object[])retained)[1];
                 pendingDay=(java.time.LocalDate)((Object[])retained)[2];
                 pendingArchive=(Boolean)((Object[])retained)[3];
+                pendingDaily=(Boolean)((Object[])retained)[4];
             }
             laptop=saved.getBoolean("laptop",true);if(saved.getStringArray("blocks")!=null)blocks=saved.getStringArray("blocks");
             for(int i=0;i<saved.getInt("count");i++)drafts.add(saved.getStringArray("s"+i));
@@ -138,11 +139,13 @@ public class MainActivity extends Activity {
     int visitHeight(){return getResources().getConfiguration().screenHeightDp;}
     boolean roomyVisits;
     String displayedVisits,libraryRows;
+    ScrollView visitsPage;
+    VisitScroll visitsGrid;
     ScrollView libraryScroll;
     java.time.LocalDate libraryDate;
     boolean afterCutoff;
     void refreshLibrary(){
-        if(screen<3||screen>6||editingToday!=null)return;
+        if(screen<3||screen>6)return;
         java.time.ZonedDateTime now=reportClock();
         if(!now.toLocalDate().equals(libraryDate)||afterCutoff!=(!now.toLocalTime().isBefore(java.time.LocalTime.of(23,58)))
             ||!store().getString("rows","[]").equals(libraryRows))show(screen);
@@ -166,8 +169,13 @@ public class MainActivity extends Activity {
         }
     }
     void show(int page){
-        editingToday=null;todayReport=null;
+        todayReport=null;
         boolean refreshingVisits=screen==7&&page==7;
+        int visitY=refreshingVisits&&visitsPage!=null?visitsPage.getScrollY():0;
+        int visitX=refreshingVisits&&visitsGrid!=null&&!visitsGrid.panes.isEmpty()
+            ?visitsGrid.panes.get(0).getScrollX():-1;
+        java.time.LocalDate previousDay=renderedDay;
+        visitsPage=null;visitsGrid=null;
         int oldY=page==screen&&libraryScroll!=null?libraryScroll.getScrollY():0;
         libraryScroll=null;libraryRows=null;
         displayedVisits=null;
@@ -258,7 +266,23 @@ public class MainActivity extends Activity {
             if(oldY>0)scroll.post(()->scroll.scrollTo(0,oldY));
             return;
         }
-        if(refreshingVisits)return;
+        if(page==7)visitsPage=scroll;
+        if(refreshingVisits){
+            VisitScroll grid=visitsGrid;
+            if(grid!=null&&previousDay!=null&&previousDay.equals(renderedDay)){
+                scroll.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){
+                    public boolean onPreDraw(){
+                        scroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                        if(visitsPage==scroll){
+                            scroll.scrollTo(0,visitY);
+                            if(visitX>=0)for(HorizontalScrollView pane:grid.panes)pane.scrollTo(visitX,0);
+                        }
+                        return true;
+                    }
+                });
+            }
+            return;
+        }
         body.setAlpha(0);body.setTranslationY(dp(9));
         body.animate().alpha(1).translationY(0).setDuration(200).start();
     }
@@ -1520,12 +1544,12 @@ public class MainActivity extends Activity {
             }catch(JSONException e){message("تعذّر حذف الزيارات");}
         }
     }
-    boolean pendingArchive;
-    void saveReport(List<JSONObject> entries,java.time.LocalDate day,boolean archive){
-            pendingArchive=archive;
+    boolean pendingArchive,pendingDaily;
+    void saveReport(List<JSONObject> entries,java.time.LocalDate day,boolean archive,boolean daily){
+            pendingDaily=daily;pendingArchive=archive;
             pendingReport=entries;pendingDay=day;
             Intent create=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/pdf").putExtra(Intent.EXTRA_TITLE,"زيارات الشهر "+day+".pdf");
+                .setType("application/pdf").putExtra(Intent.EXTRA_TITLE,(daily?"زيارات اليوم ":"زيارات الشهر ")+day+".pdf");
             try{startActivityForResult(create,97);}
             catch(Exception e){pendingReport=null;message("تعذّر فتح نافذة الحفظ");}
     }
@@ -1547,7 +1571,7 @@ public class MainActivity extends Activity {
         ReportSurface(){
             super(MainActivity.this);
             setBackgroundColor(0xffe9edf6);
-            setContentDescription("صفحة التقرير، باعد بين إصبعين للتكبير وقرّبهما للتصغير");
+            setContentDescription("صفحة التقرير");
             pinch=new ScaleGestureDetector(getContext(),new ScaleGestureDetector.SimpleOnScaleGestureListener(){
                 @Override public boolean onScaleBegin(ScaleGestureDetector d){
                     anchorX=d.getFocusX();anchorY=d.getFocusY();return base!=null;
@@ -1632,6 +1656,8 @@ public class MainActivity extends Activity {
         }
     }
     void previewReport(java.time.LocalDate day,List<JSONObject> visits,boolean monthly,boolean fullMonth,boolean archive){
+        int reportScreen=screen;
+        boolean daily=reportScreen==4;
         android.app.Dialog dialog=new android.app.Dialog(this);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         LinearLayout box=column();box.setPadding(dp(8),dp(8),dp(8),dp(8));
@@ -1648,7 +1674,7 @@ public class MainActivity extends Activity {
             prev.setEnabled(false);next.setEnabled(false);
             label.setText("جارٍ عرض الصفحة");
             image.load(target,()->{
-                label.setText("PDF   "+(image.index+1)+" / "+image.count+"   ·   التكبير والتصغير بإصبعين");
+                label.setText("PDF   "+(image.index+1)+" / "+image.count);
                 if(image.count>1){prev.setVisibility(View.VISIBLE);next.setVisibility(View.VISIBLE);}
                 prev.setEnabled(image.index>0);next.setEnabled(image.index+1<image.count);
                 prev.setAlpha(prev.isEnabled()?1f:.4f);next.setAlpha(next.isEnabled()?1f:.4f);
@@ -1662,7 +1688,7 @@ public class MainActivity extends Activity {
         {
             if(!archive){prev.setVisibility(View.GONE);next.setVisibility(View.GONE);}
             if(fullMonth||archive)bar.addView(action("حفظ PDF",0xffe9e3ff,INK,v->{
-                dialog.dismiss();saveReport(visits,day,archive);
+                dialog.dismiss();saveReport(visits,day,archive,daily);
             }),new LinearLayout.LayoutParams(0,dp(48),1));
         }
         box.addView(bar,-1,-2);
@@ -1673,12 +1699,12 @@ public class MainActivity extends Activity {
             try{
                 file=File.createTempFile("day-",".pdf",getCacheDir());
                 android.graphics.pdf.PdfDocument pdf=new android.graphics.pdf.PdfDocument();
-                try(OutputStream output=new FileOutputStream(file)){if(archive)archivePdf(pdf,visits,day);else summaryPdf(pdf,visits,fullMonth);pdf.writeTo(output);}finally{pdf.close();}
+                try(OutputStream output=new FileOutputStream(file)){if(archive)archivePdf(pdf,visits,day,daily);else summaryPdf(pdf,visits,fullMonth);pdf.writeTo(output);}finally{pdf.close();}
                 android.os.ParcelFileDescriptor fd=android.os.ParcelFileDescriptor.open(file,android.os.ParcelFileDescriptor.MODE_READ_ONLY);
                 android.graphics.pdf.PdfRenderer result;
                 try{result=new android.graphics.pdf.PdfRenderer(fd);}catch(Exception ex){fd.close();throw ex;}
                 runOnUiThread(()->{
-                    if(image.closed||!dialog.isShowing()||isDestroyed()||screen!=(monthly?6:5)){result.close();return;}
+                    if(image.closed||!dialog.isShowing()||isDestroyed()||screen!=reportScreen){result.close();return;}
                     image.reader=result;go.accept(0);
                 });
             }catch(Exception|OutOfMemoryError error){runOnUiThread(failed);}
@@ -1837,7 +1863,7 @@ public class MainActivity extends Activity {
 
     void reportBar(FrameLayout root,ScrollView scroll){
         boolean weekly=screen==5,monthly=screen==6;
-        int bottom=(weekly||monthly)&&!todayReport.isEmpty()?82:10;
+        int bottom=!todayReport.isEmpty()?82:10;
         FrameLayout.LayoutParams area=(FrameLayout.LayoutParams)scroll.getLayoutParams();
         area.bottomMargin=dp(bottom);
         if(!weekly){
@@ -1863,13 +1889,12 @@ public class MainActivity extends Activity {
             bar.addView(action("نقل إلى الزيارات الشهرية",0xff493cc0,WHITE,v->confirmTransfer()),-1,-1);
         }
         else bar.addView(action("PDF",0xffe6e0ff,0xff46279d,v->{
-            if(readyReport())previewReport(reportDay,todayReport,true,true);
+            if(readyReport())previewReport(reportDay,todayReport,monthly,monthly,!monthly);
         }),-1,-1);
         FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(-1,dp(66),Gravity.BOTTOM);
         p.setMargins(dp(12),0,dp(12),dp(10));root.addView(bar,p);
     }
     boolean readyReport(){
-        if(editingToday!=null){message("احفظ التعديل أولًا");return false;}
         if(todayReport==null||todayReport.isEmpty()){message("لا توجد زيارات");return false;}
         return true;
     }
@@ -1921,7 +1946,7 @@ public class MainActivity extends Activity {
         }
     }
     void exportResult(Uri uri){
-        List<JSONObject> entries=pendingReport;java.time.LocalDate day=pendingDay;boolean archive=pendingArchive;
+        List<JSONObject> entries=pendingReport;java.time.LocalDate day=pendingDay;boolean archive=pendingArchive,daily=pendingDaily;
         pendingReport=null;pendingDay=null;
         if(uri==null)return;
         if(entries==null||day==null){message("أعد اختيار PDF لحفظ التقرير");return;}
@@ -1930,7 +1955,7 @@ public class MainActivity extends Activity {
                 android.graphics.pdf.PdfDocument pdf=new android.graphics.pdf.PdfDocument();
                 try(OutputStream out=getContentResolver().openOutputStream(uri,"w")){
                     if(out==null)throw new IOException();
-                    if(archive)archivePdf(pdf,entries,day);else summaryPdf(pdf,entries,true);
+                    if(archive)archivePdf(pdf,entries,day,daily);else summaryPdf(pdf,entries,true);
                     pdf.writeTo(out);
                 }finally{pdf.close();}
                 runOnUiThread(()->message("تم حفظ ملف PDF"));
@@ -1992,7 +2017,7 @@ public class MainActivity extends Activity {
         sections.addView(grid,params);
     }
     static int archivePages(int count){return Math.max(1,(count+33)/34);}
-    void archivePdf(android.graphics.pdf.PdfDocument pdf,List<JSONObject> entries,java.time.LocalDate day){
+    void archivePdf(android.graphics.pdf.PdfDocument pdf,List<JSONObject> entries,java.time.LocalDate day,boolean daily){
         int pages=archivePages(entries.size()),limit=(entries.size()+pages-1)/pages;
         int[] x={22,124,275,394,529,655,919,968};
         String[] names={"مبلغ الزيارة","نوع الزيارة","رقم الزيارة","رقم الجوال","المنطقة","الاسم","الرقم"};
@@ -2001,7 +2026,7 @@ public class MainActivity extends Activity {
             try{
                 Canvas c=sheet.getCanvas();c.drawColor(Color.WHITE);
                 Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);ink.setTextAlign(Paint.Align.CENTER);ink.setTypeface(Typeface.DEFAULT_BOLD);
-                reportText(c,ink,"زيارات شهر "+monthLabel(day),495,44,780,28);
+                reportText(c,ink,daily?"زيارات يوم "+day.format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-uuuu",Locale.US)):"زيارات شهر "+monthLabel(day),495,44,780,28);
                 reportText(c,ink,(p+1)+" / "+pages,80,44,110,16);
                 int first=p*limit,count=Math.min(limit,entries.size()-first);
                 int step=Math.min(44,1000/(limit+1));
@@ -2068,35 +2093,10 @@ public class MainActivity extends Activity {
         }finally{pdf.finishPage(page);}
     }
     @Override public Object onRetainNonConfigurationInstance(){
-        return new Object[]{profile,pendingReport,pendingDay,pendingArchive};
+        return new Object[]{profile,pendingReport,pendingDay,pendingArchive,pendingDaily};
     }
-    Button editingToday;
-    static JSONObject todayUpdate(JSONObject row,String[] fields,long now)throws JSONException{
-        String id=visitKey(row);
-        if(fields==null)return removeFrom(row,0);
-        long done=completed(row);
-        JSONObject copy=new JSONObject(row.toString());
-        return copy.put("originalVisitId",id).put("completedAt",done)
-            .put("modified",Math.max(now,row.optLong("modified")+1))
-            .put("person",fields[0]).put("city",fields[1]).put("phone",fields[2]).put("num",fields[3]);
-    }
-    void commitToday(JSONObject source,EditText[] inputs){
+    void deleteToday(JSONObject source){
         if(screen!=4)return;
-        String[] fields=null;
-        if(inputs!=null){
-            fields=new String[4];
-            for(int i=0;i<4;i++)fields[i]=inputs[i].getText().toString().trim();
-            if(fields[0].isEmpty()){inputs[0].setError("الاسم مطلوب");inputs[0].requestFocus();return;}
-            for(int i=2;i<=3;i++){
-                String old=source.optString(i==2?"phone":"num");
-                if(fields[i].equals(i==2?displayPhone(old):old)){fields[i]=old;continue;}
-                fields[i]=localNumber(fields[i],i==2);
-                if(fields[i]==null){
-                    inputs[i].setError(i==2?"أدخل جوالاً يبدأ بـ 05":"رقم الزيارة يبدأ بـ 7");
-                    inputs[i].requestFocus();return;
-                }
-            }
-        }
         synchronized(DATA){
             try{
                 JSONArray all=rows();int found=-1;
@@ -2106,16 +2106,13 @@ public class MainActivity extends Activity {
                     if(visitKey(item).equals(key)){
                         if(found!=-1){message("توجد زيارتان متطابقتان");return;}
                         found=i;
-                    }else if(fields!=null&&!fields[3].isEmpty()&&!fields[3].equals(source.optString("num"))
-                        &&fields[3].equals(digits(item.optString("num")))){
-                        message("رقم الزيارة موجود مسبقًا");return;
                     }
                 }
                 if(found<0||!belongs(all.getJSONObject(found),0,reportClock())
                     ||source.optLong("modified")!=all.getJSONObject(found).optLong("modified")){
                     message("تغيّرت الزيارة، راجع السجل");show(4);return;
                 }
-                all.put(found,todayUpdate(all.getJSONObject(found),fields,System.currentTimeMillis()));
+                all.put(found,removeFrom(all.getJSONObject(found),0));
                 if(persist(all))show(4);else message("تعذّر حفظ التغيير");
             }catch(JSONException e){message("تعذّر تحديث الزيارة");}
         }
@@ -2152,40 +2149,22 @@ public class MainActivity extends Activity {
             LinearLayout row=line();row.setBackgroundColor((index%2==0)?0xeaffffff:0xddf6f5ff);
             row.addView(text(String.valueOf(++index),15,INK),widths[0],-1);
             String[] values={item.optString("person"),item.optString("city"),displayPhone(item.optString("phone")),item.optString("num")};
-            EditText[] fields=new EditText[4];
             for(int j=0;j<4;j++){
                 TextView label=gridText(values[j],16,INK,j>=2);
                 label.setPadding(dp(3),0,dp(3),0);
                 label.setTooltipText(values[j]);row.addView(label,widths[j+1],-1);
             }
             LinearLayout actions=line();actions.setGravity(Gravity.CENTER);
-            Button edit=action("تعديل",0xffe9e3ff,0xff542bad,null);
-            Button remove=action("حذف",0xffffe5f0,0xffac184d,null);
-            for(Button btn:new Button[]{edit,remove}){
+            Button view=action("عرض",0xffe9e3ff,0xff542bad,
+                v->previewReport(day,Collections.singletonList(item),false,false,true));
+            Button remove=action("حذف",0xffffe5f0,0xffac184d,
+                v->askVisit("حذف الزيارة؟",item.optString("person"),"حذف","رجوع",ROSE,()->deleteToday(item)));
+            for(Button btn:new Button[]{view,remove}){
                 btn.setTextSize(14);btn.setMinWidth(0);btn.setMinimumWidth(0);
                 btn.setPadding(0,0,0,0);actions.addView(btn,dp(64),dp(48));
-                if(btn==edit)actions.addView(new View(this),dp(6),1);
+                if(btn==view)actions.addView(new View(this),dp(6),1);
             }
             row.addView(actions,widths[5],-1);
-            edit.setOnClickListener(v->{
-                if(editingToday==edit){commitToday(item,fields);return;}
-                if(editingToday!=null){message("احفظ التعديل الحالي أو ارجع لإلغائه");return;}
-                editingToday=edit;edit.setText("حفظ");edit.setTextColor(WHITE);edit.setBackground(panel(0xff047765,17));
-                for(int j=0;j<4;j++){
-                    EditText input=new EditText(this);fields[j]=input;
-                    input.setSingleLine();input.setTextSize(14);input.setGravity(Gravity.CENTER);
-                    input.setTextColor(INK);input.setHint(titles[j+1]);input.setContentDescription(titles[j+1]);
-                    if(j>=2){input.setInputType(j==2?InputType.TYPE_CLASS_PHONE:InputType.TYPE_CLASS_NUMBER);input.setTextDirection(View.TEXT_DIRECTION_LTR);}
-                    input.setText(values[j]);input.setPadding(dp(3),0,dp(3),0);
-                    GradientDrawable bg=panel(WHITE,10);bg.setStroke(dp(1),0xff8065e3);input.setBackground(bg);
-                    row.removeViewAt(j+1);row.addView(input,j+1,new LinearLayout.LayoutParams(widths[j+1],dp(48)));
-                }
-                fields[0].requestFocus();pane.post(()->pane.scrollTo(grid.getWidth(),0));
-            });
-            remove.setOnClickListener(v->{
-                if(editingToday!=null&&editingToday!=edit){message("احفظ التعديل الحالي أولًا");return;}
-                askVisit("حذف الزيارة؟",item.optString("person"),"حذف","رجوع",ROSE,()->commitToday(item,null));
-            });
             grid.addView(row,-1,dp(64));
             View separator=new View(this);separator.setBackgroundColor(0xffdfdbfa);grid.addView(separator,-1,dp(1));
         }
@@ -3956,7 +3935,7 @@ public class MainActivity extends Activity {
             }
             roomyVisits=visitHeight()>=760&&primary.length()<=3;
             dayHeading(primary.length());
-            VisitScroll visitLines=new VisitScroll();
+            VisitScroll visitLines=visitsGrid=new VisitScroll();
             drawGrid(primary,visitLines);
             groupPage=Math.min(groupPage,Math.max(0,(groups.size()-1)/MAX_DAYS));
             hasScheduledSection=!groups.isEmpty();
@@ -4022,28 +4001,29 @@ public class MainActivity extends Activity {
             }
         }
     }
-    void visitTouch(View cell,LinearLayout row,HorizontalScrollView pane,boolean isName){
+    void visitTouch(View cell,HorizontalScrollView pane){
         cell.setOnTouchListener(new View.OnTouchListener(){
             float x,y;
             int start;
-            boolean drag,moved;
+            boolean drag,moved,held;
             final int slop=ViewConfiguration.get(MainActivity.this).getScaledTouchSlop();
             final Runnable select=()->{
                 if(!moved&&screen==7&&cell.isShown()&&cell.hasWindowFocus()){
-                    markVisit(row);
-                    cell.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+                    held=true;
+                    cell.performLongClick();
                 }
             };
             public boolean onTouch(View v,MotionEvent event){
                 float dx=x-event.getRawX(),dy=y-event.getRawY();
                 switch(event.getActionMasked()){
                     case MotionEvent.ACTION_DOWN:
-                        x=event.getRawX();y=event.getRawY();drag=moved=false;
+                        x=event.getRawX();y=event.getRawY();drag=moved=held=false;
                         if(pane!=null)start=pane.getScrollX();
                         v.removeCallbacks(select);
-                        if(isName)v.postDelayed(select,500L);
+                        v.postDelayed(select,400L);
                         break;
                     case MotionEvent.ACTION_MOVE:
+                        if(held)break;
                         if(!moved&&dx*dx+dy*dy>slop*slop){
                             moved=true;v.removeCallbacks(select);
                             drag=pane!=null&&Math.abs(dx)>Math.abs(dy);
@@ -4051,8 +4031,11 @@ public class MainActivity extends Activity {
                         }
                         if(drag)pane.scrollTo(start+Math.round(dx),0);
                         break;
-                    case MotionEvent.ACTION_POINTER_DOWN:
                     case MotionEvent.ACTION_UP:
+                        v.removeCallbacks(select);
+                        if(!held&&!moved&&v.isClickable())v.performClick();
+                        break;
+                    case MotionEvent.ACTION_POINTER_DOWN:
                     case MotionEvent.ACTION_CANCEL:
                         moved=true;drag=false;v.removeCallbacks(select);break;
                 }
@@ -4515,30 +4498,7 @@ public class MainActivity extends Activity {
             if(screen==7&&!reading&&cell.isShown())chooseVisitProgram(cell,row);
             return true;
         });
-        cell.setOnTouchListener(new View.OnTouchListener(){
-            final int slop=ViewConfiguration.get(cell.getContext()).getScaledTouchSlop();
-            float x,y;
-            boolean pending;
-            final Runnable open=()->{
-                if(!pending)return;
-                pending=false;
-                if(cell.isAttachedToWindow())cell.performLongClick();
-            };
-            public boolean onTouch(View v,MotionEvent e){
-                switch(e.getActionMasked()){
-                    case MotionEvent.ACTION_DOWN:
-                        x=e.getX();y=e.getY();pending=true;
-                        v.postDelayed(open,450);
-                        break;
-                    case MotionEvent.ACTION_MOVE:
-                        if(Math.hypot(e.getX()-x,e.getY()-y)<=slop)break;
-                        // A drag belongs to the scrolling table.
-                    default:
-                        pending=false;v.removeCallbacks(open);
-                }
-                return true;
-            }
-        });
+        visitTouch(cell,null);
     }
     void chooseVisitProgram(TextView cell,JSONObject source){
         LinearLayout list=column();
@@ -4559,37 +4519,86 @@ public class MainActivity extends Activity {
             option.setFocusable(true);
             option.setOnClickListener(v->{
                 menu.dismiss();
-                if(!current&&cell.isAttachedToWindow())saveVisitProgram(cell,source,plan);
+                if(!current&&cell.isAttachedToWindow())saveVisitField(cell,source,"program",plan,"نوع الزيارة");
             });
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(48));
             if(i==2)lp.topMargin=dp(3);
             list.addView(option,lp);
         }
-        menu.showAsDropDown(cell,-dp(3),dp(2),Gravity.LEFT);
+        int[] pos=new int[2];
+        cell.getLocationInWindow(pos);
+        int y=pos[1]+cell.getHeight()+dp(2);
+        if(y+dp(105)>cell.getRootView().getHeight()-dp(24))y=pos[1]-dp(107);
+        menu.showAtLocation(cell,Gravity.TOP|Gravity.LEFT,Math.max(0,pos[0]-dp(3)),Math.max(0,y));
     }
-    void saveVisitProgram(TextView cell,JSONObject source,String plan){
+    void editVisitField(TextView cell,JSONObject source,String key,String title){
         if(screen!=7||reading)return;
+        boolean phone=key.equals("phone"),number=key.equals("num");
+        String original=visibleValue(source.optString(key));
+        LinearLayout card=column();
+        android.app.Dialog dialog=visitSheet(card,"تعديل "+title,key.equals("person")?"":source.optString("person"),PLUM);
+        EditText input=new EditText(this);
+        input.setSingleLine();input.setGravity(Gravity.CENTER);input.setTextSize(17);
+        input.setHint(title);input.setTextColor(INK);input.setBackground(panel(WHITE,12));
+        if(phone||number){
+            input.setInputType(phone?InputType.TYPE_CLASS_PHONE:InputType.TYPE_CLASS_NUMBER);
+            input.setTextDirection(View.TEXT_DIRECTION_LTR);
+        }
+        input.setText(phone?displayPhone(original):original);input.setSelectAllOnFocus(true);
+        card.addView(input,-1,dp(54));
+        LinearLayout buttons=line();
+        Button save=action("حفظ",PLUM,WHITE,v->{
+            String value=input.getText().toString().trim();
+            if(key.equals("person")&&value.isEmpty()){input.setError("الاسم مطلوب");return;}
+            if(phone||number){
+                value=localNumber(value,phone);
+                if(value==null){input.setError(phone?"أدخل جوالًا يبدأ بـ 05":"رقم الزيارة يبدأ بـ 7");return;}
+            }
+            if(value.equals(original)||saveVisitField(cell,source,key,value,title))dialog.dismiss();
+        });
+        buttons.addView(save,new LinearLayout.LayoutParams(0,-1,1));
+        if(phone&&!original.isEmpty()){
+            buttons.addView(action("نسخ",0xffe9e3ff,PLUM,v->copyVisitPhone(input.getText().toString())),
+                new LinearLayout.LayoutParams(0,-1,1));
+        }
+        buttons.addView(action("إلغاء",0xffeef0f5,INK,v->dialog.dismiss()),new LinearLayout.LayoutParams(0,-1,1));
+        card.addView(new View(this),-1,dp(8));card.addView(buttons,-1,dp(48));
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        input.requestFocus();
+    }
+    boolean saveVisitField(TextView cell,JSONObject source,String key,String value,String title){
+        if(screen!=7||reading||!cell.isAttachedToWindow()){message("تغيّرت القائمة، أعد المحاولة");return false;}
         try{
             synchronized(DATA){
                 JSONArray all=rows();
+                boolean inSync=all.toString().equals(displayedVisits);
                 String id=visitKey(source);
+                JSONObject item=null;
                 for(int j=0;j<all.length();j++){
-                    JSONObject item=all.getJSONObject(j);
-                    if(!id.equals(visitKey(item)))continue;
-                    if(item.has("deletedId")||removedFrom(item,3)||completed(item)!=0||
-                        item.optLong("modified")!=source.optLong("modified"))break;
-                    // Legacy visit keys include the program. Keep the original identity across edits.
-                    long changed=Math.max(System.currentTimeMillis(),item.optLong("modified")+1);
-                    item.put("originalVisitId",id).put("program",plan).put("modified",changed);
-                    if(!persist(all)){message("تعذّر حفظ التغيير");return;}
-                    source.put("originalVisitId",id).put("program",plan).put("modified",changed);
-                    cell.setText(plan);
-                    cell.setContentDescription("نوع الزيارة "+plan+"، اضغط مطولًا للتعديل");
-                    return;
+                    JSONObject candidate=all.getJSONObject(j);
+                    if(id.equals(visitKey(candidate))){
+                        if(item!=null){message("توجد زيارتان متطابقتان");return false;}
+                        item=candidate;
+                    }else if(key.equals("num")&&sameRestoreNumber(value,candidate)){
+                        message("رقم الزيارة موجود مسبقًا");return false;
+                    }
                 }
+                if(item==null||item.has("deletedId")||removedFrom(item,3)||completed(item)!=0||
+                    item.optLong("modified")!=source.optLong("modified")){
+                    message("تم تحديث الزيارة، أعد المحاولة");return false;
+                }
+                long changed=Math.max(System.currentTimeMillis(),item.optLong("modified")+1);
+                item.put("originalVisitId",id).put(key,value).put("modified",changed);
+                if(!persist(all)){message("تعذّر حفظ التغيير");return false;}
+                source.put("originalVisitId",id).put(key,value).put("modified",changed);
+                if(inSync)displayedVisits=all.toString();
+                String shown=key.equals("phone")?displayPhone(value):value;
+                cell.setText(shown);
+                cell.setContentDescription(title+" "+shown+"، اضغط مطولًا للتعديل");
+                if(key.equals("phone"))cell.setClickable(!shown.isEmpty());
+                return true;
             }
-            message("تم تحديث الزيارة، أعد المحاولة");show(7);
-        }catch(JSONException e){message("تعذّر حفظ التغيير");}
+        }catch(JSONException e){message("تعذّر حفظ التغيير");return false;}
     }
     void drawGrid(JSONArray saved,VisitScroll visitLines)throws JSONException{
         int width=getResources().getDisplayMetrics().widthPixels-2*dp(visitInset());
@@ -4624,11 +4633,17 @@ public class MainActivity extends Activity {
                     group.setGravity(Gravity.CENTER);
                     group.setAutoSizeTextTypeUniformWithConfiguration(10,17,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
                 }
-                if(k==3&&!phone.isEmpty()){
-                    group.setContentDescription("اتصال "+phone);
-                    group.setOnClickListener(v->choosePhone(phone,values[1]));
-                    group.setOnLongClickListener(v->{copyVisitPhone(phone);if(android.os.Build.VERSION.SDK_INT<33)message("تم النسخ");return true;});
+                if(k==3){
+                    group.setOnClickListener(v->choosePhone(r.optString("phone"),r.optString("person")));
+                    group.setClickable(!phone.isEmpty());
                 }
+                if(k>0){
+                    String fieldKey=k==1?"person":k==2?"city":k==3?"phone":"num";
+                    String title=captions[k];
+                    group.setContentDescription(title+" "+values[k]+"، اضغط مطولًا للتعديل");
+                    group.setOnLongClickListener(v->{editVisitField(group,r,fieldKey,title);return true;});
+                }else group.setOnLongClickListener(v->{markVisit(row);return true;});
+                visitTouch(group,k<2?details:null);
                 if(k==1||k==2||k==4){
                     group.setEllipsize(android.text.TextUtils.TruncateAt.END);
 
@@ -4640,8 +4655,6 @@ public class MainActivity extends Activity {
             gridCell(row,program,widths[5]);
             visitButtons(row,r,widths);
             tintVisit(row,false);
-            visitTouch(identity.getChildAt(1),row,details,true);
-            visitTouch(identity.getChildAt(0),row,details,false);
             gridLine(fixed,identity,false);
             gridLine(moving,row,false);
 
@@ -4823,7 +4836,6 @@ public class MainActivity extends Activity {
         note.setText("تعذّر حفظ الزيارات");
     }
     public void onBackPressed(){
-        if(screen==4&&editingToday!=null){show(4);return;}
         if(screen==7){if(highlighted!=null)markVisit(highlighted);else if(!reading)super.onBackPressed();return;}
         if(menu!=null&&menu.getVisibility()==View.VISIBLE)menu.setVisibility(View.GONE);
         else if(screen==0)super.onBackPressed();
