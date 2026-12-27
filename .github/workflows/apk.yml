@@ -94,6 +94,10 @@ jobs:
           <?xml version="1.0" encoding="utf-8" standalone="yes" ?>
           <map><string name="rows">[{"person":"محمد سعد","time":1798178400001,"program":"الضمان الاجتماعي"},{"person":"علي ناصر السالم","phone":"0500000002","num":"735625","program":"الضمان الاجتماعي","city":"جازان","time":1798178400002},{"person":"أحمد سالم","city":"أبها","program":"حساب المواطن","phone":"+966500000001","num":"735624","time":1798178400003}]</string></map>
           XML
+          # Use today's Riyadh date so the visit screen actually selects the sample records.
+          now=$(adb shell date +%s | tr -d '\r')
+          day=$(( (now + 10800) / 86400 ))
+          sed -i "s/\"time\":179817840000/\"primaryDay\":$day,\"time\":${now}00/g" /tmp/visits.xml
           adb shell run-as "$app" mkdir -p shared_prefs
           adb shell "run-as $app sh -c 'cat > shared_prefs/visits.xml'" < /tmp/visits.xml
           adb shell am start -W -n "$app/.MainActivity"
@@ -106,7 +110,7 @@ jobs:
           sleep 4
           adb shell uiautomator dump /sdcard/visits_ui.xml
           adb exec-out cat /sdcard/visits_ui.xml > /tmp/visits_ui.xml
-          grep -q 'محمد سعد' /tmp/visits_ui.xml
+          grep -q 'محمد سعد' /tmp/visits_ui.xml || { adb logcat -d -b crash | tail -40; cat /tmp/visits_ui.xml; exit 1; }
           adb exec-out screencap -p > visits.png
           adb shell input swipe 65 730 685 730 290
           sleep 1
