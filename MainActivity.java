@@ -4507,6 +4507,90 @@ public class MainActivity extends Activity {
         pane.addView(content,new FrameLayout.LayoutParams(-2,-2));
         return pane;
     }
+    void bindVisitProgram(TextView cell,JSONObject row){
+        String value=visibleValue(row.optString("program"));
+        cell.setText(value);
+        cell.setContentDescription("نوع الزيارة "+value+"، اضغط مطولًا للتعديل");
+        cell.setOnLongClickListener(v->{
+            if(screen==7&&!reading&&cell.isShown())chooseVisitProgram(cell,row);
+            return true;
+        });
+        cell.setOnTouchListener(new View.OnTouchListener(){
+            final int slop=ViewConfiguration.get(cell.getContext()).getScaledTouchSlop();
+            float x,y;
+            boolean pending;
+            final Runnable open=()->{
+                if(!pending)return;
+                pending=false;
+                if(cell.isAttachedToWindow())cell.performLongClick();
+            };
+            public boolean onTouch(View v,MotionEvent e){
+                switch(e.getActionMasked()){
+                    case MotionEvent.ACTION_DOWN:
+                        x=e.getX();y=e.getY();pending=true;
+                        v.postDelayed(open,450);
+                        break;
+                    case MotionEvent.ACTION_MOVE:
+                        if(Math.hypot(e.getX()-x,e.getY()-y)<=slop)break;
+                        // A drag belongs to the scrolling table.
+                    default:
+                        pending=false;v.removeCallbacks(open);
+                }
+                return true;
+            }
+        });
+    }
+    void chooseVisitProgram(TextView cell,JSONObject source){
+        LinearLayout list=column();
+        list.setPadding(dp(3),dp(3),dp(3),dp(3));
+        list.setBackground(panel(0xffe8ebfc,14));
+        PopupWindow menu=new PopupWindow(list,cell.getWidth()+dp(6),ViewGroup.LayoutParams.WRAP_CONTENT,true);
+        menu.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+        menu.setOutsideTouchable(true);
+        menu.setElevation(dp(6));
+        for(int i=1;i<=2;i++){
+            final String plan=plans[i];
+            boolean current=plan.equals(source.optString("program"));
+            TextView option=gridText(plan,14,0xff182950,false);
+            GradientDrawable tile=panel(current?0xffe4dfff:0xfff4f8ff,12);
+            tile.setStroke(dp(1),current?GREEN:WHITE);
+            option.setBackground(tile);
+            option.setSelected(current);
+            option.setFocusable(true);
+            option.setOnClickListener(v->{
+                menu.dismiss();
+                if(!current&&cell.isAttachedToWindow())saveVisitProgram(cell,source,plan);
+            });
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(48));
+            if(i==2)lp.topMargin=dp(3);
+            list.addView(option,lp);
+        }
+        menu.showAsDropDown(cell,-dp(3),dp(2),Gravity.LEFT);
+    }
+    void saveVisitProgram(TextView cell,JSONObject source,String plan){
+        if(screen!=7||reading)return;
+        try{
+            synchronized(DATA){
+                JSONArray all=rows();
+                String id=visitKey(source);
+                for(int j=0;j<all.length();j++){
+                    JSONObject item=all.getJSONObject(j);
+                    if(!id.equals(visitKey(item)))continue;
+                    if(item.has("deletedId")||removedFrom(item,3)||completed(item)!=0||
+                        item.optLong("modified")!=source.optLong("modified"))break;
+                    // Legacy visit keys include the program. Keep the original identity across edits.
+                    long changed=Math.max(System.currentTimeMillis(),item.optLong("modified")+1);
+                    item.put("originalVisitId",id).put("program",plan).put("modified",changed);
+                    if(!persist(all)){message("تعذّر حفظ التغيير");return;}
+                    source.put("originalVisitId",id).put("program",plan).put("modified",changed);
+                    cell.setText(plan);
+                    cell.setContentDescription("نوع الزيارة "+plan+"، اضغط مطولًا للتعديل");
+                    return;
+                }
+            }
+            message("تم تحديث الزيارة، أعد المحاولة");show(7);
+        }catch(JSONException e){message("تعذّر حفظ التغيير");}
+    }
     void drawGrid(JSONArray saved,VisitScroll visitLines)throws JSONException{
         int width=getResources().getDisplayMetrics().widthPixels-2*dp(visitInset());
         int pinned=Math.min(dp(254),Math.max(dp(145),Math.round(width*.49f)));
@@ -4551,7 +4635,9 @@ public class MainActivity extends Activity {
                 }
                 gridCell(k<2?identity:row,group,widths[k]);
             }
-            gridCell(row,gridText(visibleValue(r.optString("program")),14,0xff182950,false),widths[5]);
+            TextView program=gridText("",14,0xff182950,false);
+            bindVisitProgram(program,r);
+            gridCell(row,program,widths[5]);
             visitButtons(row,r,widths);
             tintVisit(row,false);
             visitTouch(identity.getChildAt(1),row,details,true);
