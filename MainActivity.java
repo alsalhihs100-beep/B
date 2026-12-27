@@ -4498,7 +4498,7 @@ public class MainActivity extends Activity {
         int phoneWidth=Math.max(dp(96),Math.round(pane*.44f));
         int city=Math.max(dp(64),pane-code-phoneWidth-2*gap);
         int key=dp(49),schedule=dp(70);
-        int[] widths={dp(26),pinned-dp(26)-gap,city,phoneWidth,code,dp(115),key,schedule,key};
+        int[] widths={dp(26),pinned-dp(26)-gap,city,phoneWidth+dp(6),code+dp(5),dp(115),key,schedule,key};
         LinearLayout fixed=column(),moving=column();
         LinearLayout table=line();
         HorizontalScrollView details=visitPane(moving);
@@ -4517,7 +4517,7 @@ public class MainActivity extends Activity {
             String phone=displayPhone(visibleValue(r.optString("phone")));
             String[] values={String.valueOf(j+1),visibleValue(r.optString("person")),visibleValue(r.optString("city")),phone,visibleValue(r.optString("num"))};
             for(int k=0;k<5;k++){
-                TextView group=gridText(values[k],new int[]{14,16,15,16,15}[k],k==3?0xff4036aa:k==0||k==4?0xff425883:0xff182950,k==3||k==4);
+                TextView group=gridText(values[k],new int[]{14,16,15,17,16}[k],k==3?0xff4036aa:k==0||k==4?0xff425883:0xff182950,k==3||k==4);
                 if(k==1){
                     group.setMaxLines(1);
                     group.setGravity(Gravity.CENTER);
