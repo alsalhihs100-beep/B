@@ -804,16 +804,35 @@ public class MainActivity extends Activity {
             }catch(JSONException error){message("تعذّر إفراغ المحذوفات");}
         }
     }
+    static boolean liveRecord(JSONObject row){
+        if(row.has("deletedId"))return false;
+        return completed(row)>0?(row.optInt("removedPeriods")&7)!=7:!removedFrom(row,3);
+    }
+    static boolean sameRestoreNumber(String number,JSONObject other){
+        return !number.isEmpty()&&liveRecord(other)&&number.equals(digits(other.optString("num")));
+    }
+    void alreadyPresent(android.app.Dialog dialog){
+        renderTrash(dialog);
+        new android.app.AlertDialog.Builder(this).setMessage("الزيارة موجودة مسبقًا، لم تتم استعادتها مرة أخرى.")
+            .setPositiveButton("حسنًا",null).show();
+    }
     void restoreTrashItem(android.app.Dialog dialog,JSONObject source){
 
         if(!dialog.isShowing()||leaving||isFinishing())return;
         synchronized(DATA){
             try{
                 JSONArray all=rows();int found=-1;String key=visitKey(source);
+                String number=digits(source.optString("num"));
                 for(int i=0;i<all.length();i++){
                     JSONObject current=all.getJSONObject(i);
-                    if(!key.equals(visitKey(current)))continue;
-                    if(found!=-1||current.optInt("removedPeriods")==0||!current.toString().equals(source.toString())){
+                    if(!key.equals(visitKey(current))){
+                        if(sameRestoreNumber(number,current)){alreadyPresent(dialog);return;}
+                        continue;
+                    }
+                    if(!current.has("deletedId")&&current.optInt("removedPeriods")==0){
+                        alreadyPresent(dialog);return;
+                    }
+                    if(found!=-1||current.has("deletedId")||!current.toString().equals(source.toString())){
                         found=-1;break;
                     }
                     found=i;
@@ -1736,9 +1755,8 @@ public class MainActivity extends Activity {
         LinearLayout grid=column();card.addView(grid,-1,-2);
         LinearLayout bottom=line();bottom.setPadding(0,dp(12),0,0);card.addView(bottom,-1,-2);
         Button save=modalKey(scheduling?"تأكيد الموعد":"حفظ",PLUM,WHITE,v->{if(d.isShowing()){d.dismiss();callback.accept(selected[0]);}});
-        Button reset=modalKey(scheduling?"اليوم":"تلقائي",0xffeeeaff,PLUM,null);
         Button back=modalKey("إلغاء",0xfff0f1f7,INK,v->d.dismiss());
-        for(Button key:new Button[]{save,reset,back}){
+        for(Button key:new Button[]{save,back}){
             if(key!=save)bottom.addView(new View(this),dp(6),1);
             bottom.addView(key,new LinearLayout.LayoutParams(0,dp(48),key==save?1.32f:1));
         }
@@ -1812,10 +1830,6 @@ public class MainActivity extends Activity {
         CalendarGrid calendar=new CalendarGrid();
         earlier.setOnClickListener(v->calendar.move(-1));later.setOnClickListener(v->calendar.move(1));
         caption.setOnClickListener(v->{calendar.months=!calendar.months;calendar.draw();});
-        reset.setOnClickListener(v->{
-            if(!scheduling){d.dismiss();callback.accept(null);return;}
-            selected[0]=today;month[0]=today.withDayOfMonth(1);calendar.months=false;calendar.draw();
-        });
         calendar.draw();d.show();
     }
 
@@ -3713,8 +3727,6 @@ public class MainActivity extends Activity {
             option.setOnClickListener(v->{dialog.dismiss();saveDay(value);});card.addView(option,-1,dp(48));
         }
         LinearLayout keys=line();card.addView(keys,-1,-2);
-        keys.addView(modalKey("تلقائي",PLUM,WHITE,v->{dialog.dismiss();saveDay(null);}),new LinearLayout.LayoutParams(0,dp(48),1));
-        keys.addView(new View(this),dp(8),1);
         keys.addView(modalKey("إلغاء",0xffeff1f8,INK,v->dialog.dismiss()),new LinearLayout.LayoutParams(0,dp(48),1));
         dialog.show();
     }
