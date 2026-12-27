@@ -1739,26 +1739,28 @@ public class MainActivity extends Activity {
     }
     static int sundayOffset(java.time.LocalDate first){return first.getDayOfWeek().getValue()%7;}
     void calendarSheet(java.time.LocalDate initial,boolean scheduling,java.util.function.Consumer<java.time.LocalDate> callback){
-        LinearLayout card=column();android.app.Dialog d=modal(card,380);
+        LinearLayout card=column();android.app.Dialog d=modal(card,268);
+        card.setPadding(dp(8),dp(8),dp(8),dp(8));
+        card.setBackground(panel(0xfffcfcff,18));
         java.time.LocalDate today=java.time.LocalDate.now(RIYADH);
         java.time.LocalDate[] selected={initial},month={initial.withDayOfMonth(1)};
         java.time.format.DateTimeFormatter full=java.time.format.DateTimeFormatter.ofPattern("EEEE، d MMMM uuuu",new Locale("ar"));
         java.time.format.DateTimeFormatter shortMonth=java.time.format.DateTimeFormatter.ofPattern("MMMM uuuu",new Locale("ar"));
-        TextView chosen=gridText("",17,PLUM,false);chosen.setBackground(panel(0xffeeebff,15));
-        card.addView(chosen,-1,dp(46));
-        LinearLayout nav=line();card.addView(nav,-1,dp(58));
-        TextView earlier=text("›",26,INK),later=text("‹",26,INK),caption=gridText("",17,INK,false);
+        TextView chosen=gridText("",14,PLUM,false);chosen.setBackground(panel(0xffeeebff,15));
+        card.addView(chosen,-1,dp(32));
+        LinearLayout nav=line();card.addView(nav,-1,dp(39));
+        TextView earlier=text("›",21,INK),later=text("‹",21,INK),caption=gridText("",14,INK,false);
         for(TextView arrow:new TextView[]{earlier,later}){
             arrow.setTextDirection(View.TEXT_DIRECTION_LTR);arrow.setBackground(panel(0xfff0f1fa,14));
         }
-        nav.addView(earlier,dp(44),dp(44));nav.addView(caption,new LinearLayout.LayoutParams(0,-1,1));nav.addView(later,dp(44),dp(44));
+        nav.addView(earlier,dp(34),dp(34));nav.addView(caption,new LinearLayout.LayoutParams(0,-1,1));nav.addView(later,dp(34),dp(34));
         LinearLayout grid=column();card.addView(grid,-1,-2);
-        LinearLayout bottom=line();bottom.setPadding(0,dp(12),0,0);card.addView(bottom,-1,-2);
+        LinearLayout bottom=line();bottom.setPadding(0,dp(5),0,0);card.addView(bottom,-1,-2);
         Button save=modalKey(scheduling?"تأكيد الموعد":"حفظ",PLUM,WHITE,v->{if(d.isShowing()){d.dismiss();callback.accept(selected[0]);}});
         Button back=modalKey("إلغاء",0xfff0f1f7,INK,v->d.dismiss());
         for(Button key:new Button[]{save,back}){
             if(key!=save)bottom.addView(new View(this),dp(6),1);
-            bottom.addView(key,new LinearLayout.LayoutParams(0,dp(48),key==save?1.32f:1));
+            bottom.addView(key,new LinearLayout.LayoutParams(0,dp(36),key==save?1.32f:1));
         }
         class CalendarGrid{
             boolean months;
@@ -1775,30 +1777,30 @@ public class MainActivity extends Activity {
                 caption.setContentDescription(months?"عرض الأيام":"اختيار الشهر والسنة");
                 if(months){
                     for(int r=0;r<4;r++){
-                        LinearLayout row=line();grid.addView(row,-1,dp(73));
+                        LinearLayout row=line();grid.addView(row,-1,dp(44));
                         for(int j=1;j<=3;j++){
                             java.time.LocalDate target=month[0].withMonth(3*r+j);
                             TextView m=gridText(target.getMonth().getDisplayName(java.time.format.TextStyle.FULL,new Locale("ar")),14,PLUM,false);
                             m.setBackground(panel(0xffedeaff,13));
                             m.setOnClickListener(v->{month[0]=target;months=false;draw();});
-                            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(48),1);p.setMargins(dp(2),0,dp(2),0);row.addView(m,p);
+                            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(36),1);p.setMargins(dp(2),0,dp(2),0);row.addView(m,p);
                         }
                     }
                     return;
                 }
-                LinearLayout days=line();grid.addView(days,-1,dp(30));
+                LinearLayout days=line();grid.addView(days,-1,dp(22));
                 for(String name:new String[]{"أحد","اثنين","ثلاثاء","أربعاء","خميس","جمعة","سبت"})
-                    days.addView(gridText(name,12,SLATE,false),new LinearLayout.LayoutParams(0,-1,1));
+                    days.addView(gridText(name,11,SLATE,false),new LinearLayout.LayoutParams(0,-1,1));
                 int offset=sundayOffset(month[0]),n=month[0].lengthOfMonth();
                 LinearLayout row=null;
-                for(int pos=0;pos<42;pos++){
-                    if(pos%7==0){row=line();grid.addView(row,-1,dp(44));}
+                for(int pos=0;pos<((offset+n+6)/7)*7;pos++){
+                    if(pos%7==0){row=line();grid.addView(row,-1,dp(34));}
                     int day=pos-offset+1;
                     LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,1);
                     if(day<1||day>n){row.addView(new View(MainActivity.this),lp);continue;}
                     java.time.LocalDate value=month[0].withDayOfMonth(day);
-                    TextView cell=text(String.valueOf(day),16,INK);
-                    cell.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,16);
+                    TextView cell=text(String.valueOf(day),14,INK);
+                    cell.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP,14);
                     cell.setTag(value);
                     mark(cell,value);
                     cell.setContentDescription(value.format(full)+(value.equals(today)?"، اليوم":""));
