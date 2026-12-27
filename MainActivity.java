@@ -1686,15 +1686,15 @@ public class MainActivity extends Activity {
         });
     }
 
+    static long visitIncome(JSONObject row){
+        if(row.has("deletedId")||completed(row)<=0)return 0;
+        String program=visibleValue(row.optString("program",""))
+            .replaceAll("[\\p{Cf}\\p{M}ـ\\s\\p{Z}]+","");
+        return "حسابالمواطن".equals(program)||"2".equals(program)?20:30;
+    }
     static long reportIncome(List<JSONObject> entries){
         long total=0;
-        for(JSONObject row:entries){
-            // Visibility is per period. Any removal excludes the visit from earnings everywhere.
-            if(row.has("deletedId")||row.optInt("removedPeriods",0)!=0||completed(row)<=0)continue;
-            String program=row.optString("program","").trim().replaceAll("\\s+"," ");
-            if(program.isEmpty()||"الضمان الاجتماعي".equals(program)||"ضمان اجتماعي".equals(program)||"الضمان".equals(program))total+=30;
-            else if("حساب المواطن".equals(program))total+=20;
-        }
+        for(JSONObject row:entries)total+=visitIncome(row);
         return total;
     }
     static final int PLUM=0xff5140c6,ROSE=0xffb41c47,SEA=0xff00765f;
@@ -2012,7 +2012,7 @@ public class MainActivity extends Activity {
                     String[] values=names;
                     if(r>0){
                         JSONObject item=entries.get(first+r-1);
-                        values=new String[]{reportIncome(Collections.singletonList(item))+" ريال",item.optString("program"),item.optString("num"),displayPhone(item.optString("phone")),item.optString("city"),item.optString("person"),String.valueOf(first+r)};
+                        values=new String[]{visitIncome(item)+" ريال",item.optString("program"),item.optString("num"),displayPhone(item.optString("phone")),item.optString("city"),item.optString("person"),String.valueOf(first+r)};
                     }
                     ink.setTypeface(r==0?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);
                     for(int j=0;j<7;j++)reportText(c,ink,values[j],(x[j]+x[j+1])/2f,top+step/2f,x[j+1]-x[j]-10,16);
@@ -4498,7 +4498,7 @@ public class MainActivity extends Activity {
         int phoneWidth=Math.max(dp(96),Math.round(pane*.44f));
         int city=Math.max(dp(64),pane-code-phoneWidth-2*gap);
         int key=dp(49),schedule=dp(70);
-        int[] widths={dp(26),pinned-dp(26)-gap,city,phoneWidth+dp(6),code+dp(5),dp(115),key,schedule,key};
+        int[] widths={dp(26),pinned-dp(26)-gap,city,phoneWidth+dp(6),code+dp(10),dp(115),key,schedule,key};
         LinearLayout fixed=column(),moving=column();
         LinearLayout table=line();
         HorizontalScrollView details=visitPane(moving);
@@ -4517,7 +4517,7 @@ public class MainActivity extends Activity {
             String phone=displayPhone(visibleValue(r.optString("phone")));
             String[] values={String.valueOf(j+1),visibleValue(r.optString("person")),visibleValue(r.optString("city")),phone,visibleValue(r.optString("num"))};
             for(int k=0;k<5;k++){
-                TextView group=gridText(values[k],new int[]{14,16,15,17,16}[k],k==3?0xff4036aa:k==0||k==4?0xff425883:0xff182950,k==3||k==4);
+                TextView group=gridText(values[k],new int[]{14,16,15,17,17}[k],k==3?0xff4036aa:k==0||k==4?0xff425883:0xff182950,k==3||k==4);
                 if(k==1){
                     group.setMaxLines(1);
                     group.setGravity(Gravity.CENTER);
