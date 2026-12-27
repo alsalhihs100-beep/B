@@ -6,8 +6,8 @@ android {
         applicationId 'sa.mosaedi.visits'
         minSdk 26
         targetSdk 35
-        versionCode 133
-        versionName '20.86'
+        versionCode 134
+        versionName '20.87'
     }
     sourceSets {
         main {
@@ -17,13 +17,14 @@ android {
             assets.srcDirs=['models']
         }
     }
-    lint { checkReleaseBuilds false }
+    lint { checkReleaseBuilds true
+        fatal 'SetJavaScriptEnabled', 'TrustAllX509TrustManager', 'BadHostnameVerifier', 'WorldReadableFiles', 'WorldWriteableFiles', 'UnsafeImplicitIntentLaunch', 'InsecureBaseConfiguration', 'AllowAllHostnameVerifier' }
 }
 dependencies {
     implementation files('ocr.aar')
-    implementation 'com.google.android.gms:play-services-auth:21.3.0'
-    implementation 'androidx.credentials:credentials:1.5.0'
-    implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
+    implementation 'com.google.android.gms:play-services-auth:22.0.0'
+    implementation 'androidx.credentials:credentials:1.6.0'
+    implementation 'androidx.credentials:credentials-play-services-auth:1.6.0'
     implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
-    implementation 'com.google.firebase:firebase-auth:23.2.0'
+    implementation 'com.google.firebase:firebase-auth:25.0.0'
 }

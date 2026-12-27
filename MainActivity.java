@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
         return v;
     }
     Button action(String label,int bg,int fg,View.OnClickListener click){
-        Button b=new Button(this);
+        Button b=new Button(this);b.setFilterTouchesWhenObscured(true);
         b.setAllCaps(false);b.setStateListAnimator(null);b.setText(label); b.setTypeface(Typeface.DEFAULT_BOLD);b.setTextSize(17);b.setMinHeight(dp(48));b.setElevation(dp(1)); b.setTextColor(fg);
         b.setBackground(panel(bg,20)); b.setOnClickListener(click);
         b.setPadding(dp(8),0,dp(8),0);
@@ -97,6 +97,7 @@ public class MainActivity extends Activity {
     }
     public void onCreate(Bundle saved){
         super.onCreate(saved);
+        if(android.os.Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(false);
         initGoogle();
         if(saved!=null&&!saved.getString("profile","").isEmpty() &&
             (auth==null||auth.getCurrentUser()==null||!saved.getString("profile","").equalsIgnoreCase(auth.getCurrentUser().getEmail())))saved=null;
@@ -122,9 +123,19 @@ public class MainActivity extends Activity {
             profile=auth.getCurrentUser().getEmail();
         restoreVisitDate(saved);
         Intent incoming=getIntent();
+        boolean signedOut=profile.isEmpty()&&getSharedPreferences("entry",0).getBoolean("signedOut",false);
         if(saved==null&&Intent.ACTION_SEND.equals(incoming.getAction())&&incoming.getType()!=null&&incoming.getType().startsWith("video/")){
-            show(7);importMedia((Uri)incoming.getParcelableExtra(Intent.EXTRA_STREAM),true);
-        }else show(saved==null?(profile.isEmpty()&&getSharedPreferences("entry",0).getBoolean("signedOut",false)?0:7):saved.getInt("screen"));
+            if(signedOut)show(0);
+            else{
+                show(7);
+                try{
+                    Uri shared=android.os.Build.VERSION.SDK_INT>=33?incoming.getParcelableExtra(Intent.EXTRA_STREAM,Uri.class):
+                        (Uri)incoming.getParcelableExtra(Intent.EXTRA_STREAM);
+                    if(contentFile(shared))importMedia(shared,true);
+                    else message("تعذّر فتح الفيديو المشترك");
+                }catch(RuntimeException invalid){message("تعذّر فتح الفيديو المشترك");}
+            }
+        }else show(saved==null?(signedOut?0:7):saved.getInt("screen"));
         if(screen!=0&&!profile.isEmpty())autoSync(false);
     }
     protected void onSaveInstanceState(Bundle state){
@@ -199,7 +210,7 @@ public class MainActivity extends Activity {
         if(page==3 && (screen==7 || screen==2))libraryOrigin=screen;
         guarded.clear();screen=page; menu=null;
         FrameLayout root=new FrameLayout(this);
-        root.setFitsSystemWindows(true);root.setBackgroundColor(NIGHT);
+        root.setFilterTouchesWhenObscured(true);root.setFitsSystemWindows(true);root.setBackgroundColor(NIGHT);
         setContentView(root);
         if(page==0){
             session++;syncing=again=false;cloud="";
@@ -530,6 +541,64 @@ public class MainActivity extends Activity {
     String pendingAccount;
     TextView syncLabel;
     volatile String profile="";
+    // The on-device representation is private to this installation. User exports keep their existing format.
+    static final String ROW_PREFIX="visits-gcm-v1:";
+    static final String ROW_KEY="mosaedi.local.visits.v1";
+    static synchronized javax.crypto.SecretKey rowKey(boolean create)throws Exception{
+        java.security.KeyStore keys=java.security.KeyStore.getInstance("AndroidKeyStore");
+        keys.load(null);
+        java.security.Key key=keys.getKey(ROW_KEY,null);
+        if(key!=null)return (javax.crypto.SecretKey)key;
+        if(!create||keys.containsAlias(ROW_KEY))throw new java.security.KeyStoreException();
+        javax.crypto.KeyGenerator gen=javax.crypto.KeyGenerator.getInstance("AES","AndroidKeyStore");
+        gen.init(new android.security.keystore.KeyGenParameterSpec.Builder(ROW_KEY,
+                android.security.keystore.KeyProperties.PURPOSE_ENCRYPT|android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(android.security.keystore.KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(android.security.keystore.KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256).setRandomizedEncryptionRequired(true).build());
+        return gen.generateKey();
+    }
+    static String sealRows(String plain)throws JSONException{
+        try{
+            javax.crypto.Cipher cipher=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(javax.crypto.Cipher.ENCRYPT_MODE,rowKey(true));
+            byte[] iv=cipher.getIV();
+            if(iv.length!=12)throw new IOException();
+            cipher.updateAAD(ROW_PREFIX.getBytes("UTF-8"));
+            byte[] body=cipher.doFinal(plain.getBytes("UTF-8"));
+            return ROW_PREFIX+Base64.getEncoder().encodeToString(iv)+":"+Base64.getEncoder().encodeToString(body);
+        }catch(Exception ex){throw new JSONException("تعذّر تشفير السجل");}
+    }
+    static String openRows(String sealed)throws JSONException{
+        try{
+            String[] parts=sealed.substring(ROW_PREFIX.length()).split(":",-1);
+            if(parts.length!=2)throw new IOException();
+            byte[] iv=Base64.getDecoder().decode(parts[0]);
+            if(iv.length!=12)throw new IOException();
+            javax.crypto.Cipher cipher=javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(javax.crypto.Cipher.DECRYPT_MODE,rowKey(false),new javax.crypto.spec.GCMParameterSpec(128,iv));
+            cipher.updateAAD(ROW_PREFIX.getBytes("UTF-8"));
+            return new String(cipher.doFinal(Base64.getDecoder().decode(parts[1])),"UTF-8");
+        }catch(Exception ex){throw new JSONException("تعذّر فتح السجل المشفر");}
+    }
+    static String localRows(SharedPreferences p)throws JSONException{
+        synchronized(DATA){
+            String stored=p.getString("rows",null);
+            if(stored==null)return "[]";
+            if(stored.startsWith(ROW_PREFIX))return openRows(stored);
+            // Validate old data and verify a round trip before the single atomic replacement.
+            if(p.getBoolean("sealedRows",false))throw new JSONException("صيغة سجل غير متوقعة");
+            new JSONArray(stored);
+            String sealed=sealRows(stored);
+            if(!stored.equals(openRows(sealed)))throw new JSONException("تعذّر التحقق من السجل");
+            if(!putRows(p.edit(),sealed).commit())throw new JSONException("تعذّر حفظ السجل");
+            return stored;
+        }
+    }
+    static SharedPreferences.Editor putRows(SharedPreferences.Editor editor,String sealed){
+        if(!sealed.startsWith(ROW_PREFIX))throw new IllegalArgumentException();
+        return editor.putString("rows",sealed).putBoolean("sealedRows",true);
+    }
     SharedPreferences store(){return getSharedPreferences(visitScope(),0);}
     String visitScope(){
         String current=profile;
@@ -540,6 +609,8 @@ public class MainActivity extends Activity {
     }
     void openProfile(String email){
         if(!profile.equalsIgnoreCase(email)){
+            session++;syncing=again=false;pendingAccount=null;
+            pendingReport=null;pendingDay=null;
             Arrays.fill(draft,"");choice=1;drafts.clear();inputs.clear();blocks=new String[]{"",""};
             upper=null;lower=null;
         }
@@ -710,7 +781,7 @@ public class MainActivity extends Activity {
                 }).setNegativeButton("إلغاء",null).show();
             }).show();
     }
-    int session;
+    volatile int session;
     boolean syncing,again;
     String cloud="";
     void status(String value){
@@ -989,6 +1060,7 @@ public class MainActivity extends Activity {
         leaving=false;session++;again=false;syncing=false;
         if(!synced)Toast.makeText(getApplicationContext(),"تعذّرت المزامنة. بقيت الزيارات على الجهاز",Toast.LENGTH_LONG).show();
         if(auth!=null)auth.signOut();
+        pendingReport=null;pendingDay=null;
         forgetVisitDate();profile="";cloud="";pendingAccount=null;chosenDay=null;
         if(exitProgress!=null)exitProgress.dismiss();
         getSharedPreferences("entry",0).edit().putBoolean("signedOut",true).apply();
@@ -1049,7 +1121,9 @@ public class MainActivity extends Activity {
         if(success){
             status("تمت المزامنة ✓");
             if(screen==7&&!reading&&drafts.isEmpty()){
-                if(!store().getString("rows","[]").equals(displayedVisits))show(7);
+                boolean same=false;
+                try{same=localRows(store()).equals(displayedVisits);}catch(JSONException ignored){}
+                if(!same)show(7);
                 else {refreshDay();refreshLocks();}
             }else refreshLibrary();
             if(repeat)autoSync(false);
@@ -1070,7 +1144,8 @@ public class MainActivity extends Activity {
         String email=profile;
         BACKUP.execute(()->{
             try{
-                syncDrive(prefs,email,token);
+                if(id!=session||!email.equals(profile)||prefs!=store())return;
+                syncDrive(prefs,email,token,id);
                 runOnUiThread(()->finishCloud(id,true,false));
             }catch(Exception e){runOnUiThread(()->{
                 finishCloud(id,false,false);
@@ -1078,7 +1153,7 @@ public class MainActivity extends Activity {
             });}
         });
     }
-    void syncDrive(SharedPreferences p,String email,String token)throws Exception{
+    void syncDrive(SharedPreferences p,String email,String token,int owner)throws Exception{
         String list=request(token,"drive/v3/files?spaces=appDataFolder&q=name%3D%27visits.json%27%20and%20trashed%3Dfalse&fields=files(id)&orderBy=modifiedTime%20desc","GET",null,null);
         JSONArray files=new JSONObject(list).getJSONArray("files");
         JSONArray remote=new JSONArray();
@@ -1088,8 +1163,9 @@ public class MainActivity extends Activity {
         }
         String snapshot;
         synchronized(DATA){
-            snapshot=merge(new JSONArray(p.getString("rows","[]")),remote).toString();
-            if(!p.edit().putString("rows",snapshot).putBoolean("pending",true).commit())throw new IOException();
+            if(owner!=session||!email.equals(profile)||p!=store())return;
+            snapshot=merge(new JSONArray(localRows(p)),remote).toString();
+            if(!putRows(p.edit(),sealRows(snapshot)).putBoolean("pending",true).commit())throw new IOException();
         }
         String json=new JSONObject().put("format","mosaedi-visits-1").put("visits",new JSONArray(snapshot)).toString();
         String fileId=files.length()==0?"":files.getJSONObject(0).getString("id");
@@ -1102,15 +1178,17 @@ public class MainActivity extends Activity {
                 if(!json.equals(request(token,"drive/v3/files/"+fileId+"?alt=media","GET",null,null)))throw new IOException();
 
         synchronized(DATA){
-            p.edit().putBoolean("pending",!snapshot.equals(p.getString("rows",""))).apply();
+            p.edit().putBoolean("pending",!snapshot.equals(localRows(p))).apply();
         }
     }
     void authorize(String email){
+        final int owner=session;
         pendingAccount=email;
         android.accounts.AccountManager manager=android.accounts.AccountManager.get(this);
         try{
             manager.getAuthToken(new android.accounts.Account(email,"com.google"),SCOPE,null,this,future->{
                 try{
+                    if(owner!=session||isDestroyed()||!email.equals(pendingAccount))return;
                     Bundle b=future.getResult();
                     String token=b.getString(android.accounts.AccountManager.KEY_AUTHTOKEN);
                     if(token==null||!email.equalsIgnoreCase(b.getString(android.accounts.AccountManager.KEY_ACCOUNT_NAME)))throw new IOException();
@@ -1119,9 +1197,13 @@ public class MainActivity extends Activity {
             },null);
         }catch(Exception e){fileOptions();}
     }
+    static boolean contentFile(Uri uri){
+        return uri!=null&&"content".equals(uri.getScheme())&&uri.isHierarchical()
+            &&uri.getAuthority()!=null&&!uri.getAuthority().isEmpty();
+    }
     void backupResult(int code,Intent data){
         if(data==null)return;
-        Uri uri=data.getData();if(uri==null||!"content".equals(uri.getScheme()))return;
+        Uri uri=data.getData();if(!contentFile(uri))return;
         try{
             getContentResolver().takePersistableUriPermission(uri,3);
             beginLink("",uri.toString(),null,code==92);
@@ -1145,7 +1227,9 @@ public class MainActivity extends Activity {
             SharedPreferences.Editor update=p.edit();
             if(active||override!=null)update.remove("emptyManualOn").remove("emptyManualDate");
             if(!active&&override!=null)update.putLong("emptyManualOn",today).putLong("emptyManualDate",day);
-            boolean ok=update.putLong("headingDay",day).putLong("checkedDay",today).putString("rows",data.toString()).putBoolean("pending",linked).commit();
+            String sealed;
+            try{sealed=sealRows(data.toString());}catch(JSONException ex){return false;}
+            boolean ok=putRows(update,sealed).putLong("headingDay",day).putLong("checkedDay",today).putBoolean("pending",linked).commit();
             if(ok&&linked){if(profile.isEmpty())queueCopy(false);else autoSync(false);}
             return ok;
         }
@@ -1153,11 +1237,13 @@ public class MainActivity extends Activity {
     void queueCopy(boolean manual){
         SharedPreferences p=store();String account=p.getString("account",""),doc=p.getString("doc","");
         if(manual&&!account.isEmpty()){authorize(account);return;}
-        BACKUP.execute(()->sync(account,doc,null,false,false,manual));
+        int owner=session;
+        BACKUP.execute(()->sync(p,owner,account,doc,null,false,false,manual));
     }
     void beginLink(String email,String doc,String token,boolean create){
         message("جارٍ المزامنة…");
-        BACKUP.execute(()->sync(email,doc,token,create,true,true));
+        SharedPreferences p=store();int owner=session;
+        BACKUP.execute(()->sync(p,owner,email,doc,token,create,true,true));
     }
     static String readAll(InputStream stream)throws IOException{
         if(stream==null)throw new IOException();
@@ -1213,13 +1299,25 @@ public class MainActivity extends Activity {
     static JSONArray unpack(String data)throws JSONException{
         JSONObject root=new JSONObject(data);
         if(!"mosaedi-visits-1".equals(root.getString("format")))throw new JSONException("Invalid backup");
-        return root.getJSONArray("visits");
+        JSONArray list=root.getJSONArray("visits");
+        for(int i=0;i<list.length();i++){
+            JSONObject row=list.getJSONObject(i);
+            for(String key:new String[]{"primaryDay","sentToMonth"}){
+                if(row.has(key)){
+                    long day=row.getLong(key);
+                    if(day<0||day>java.time.LocalDate.of(9999,12,31).toEpochDay())throw new JSONException("Invalid date");
+                }
+            }
+            if(row.optInt("removedPeriods")<0||row.optInt("removedPeriods")>15||
+                (row.optInt("purgedPeriods")&~row.optInt("removedPeriods"))!=0)throw new JSONException("Invalid report flags");
+        }
+        return list;
     }
-    void sync(String email,String doc,String token,boolean create,boolean linking,boolean manual){
-        SharedPreferences p=store();
+    void sync(SharedPreferences p,int owner,String email,String doc,String token,boolean create,boolean linking,boolean manual){
+        if(owner!=session||p!=store())return;
         try{
             boolean google=!email.isEmpty();
-            if(!google&&doc.isEmpty())return;
+            if(!google&&!contentFile(Uri.parse(doc)))return;
             if(!linking&&(!email.equals(p.getString("account",""))||!doc.equals(p.getString("doc",""))))return;
             String fileId="";JSONArray remote=new JSONArray();
             if(google){
@@ -1234,13 +1332,15 @@ public class MainActivity extends Activity {
             }else if(!create)remote=unpack(readAll(getContentResolver().openInputStream(Uri.parse(doc))));
             String snapshot;
             synchronized(DATA){
+                if(owner!=session||p!=store())return;
                 if(!linking&&(!email.equals(p.getString("account",""))||!doc.equals(p.getString("doc",""))))return;
-                snapshot=merge(new JSONArray(p.getString("rows","[]")),remote).toString();
-                SharedPreferences.Editor ed=p.edit().putString("rows",snapshot).putBoolean("pending",true);
+                snapshot=merge(new JSONArray(localRows(p)),remote).toString();
+                SharedPreferences.Editor ed=putRows(p.edit(),sealRows(snapshot)).putBoolean("pending",true);
                 if(google)ed.putString("account",email).remove("doc");else ed.putString("doc",doc).remove("account");
                 if(!ed.commit())throw new IOException();
             }
             String json=new JSONObject().put("format","mosaedi-visits-1").put("visits",new JSONArray(snapshot)).toString();
+            if(owner!=session||p!=store())return;
             if(google){
                 if(fileId.isEmpty()){
                     String boundary="mosaedi"+UUID.randomUUID();
@@ -1255,7 +1355,7 @@ public class MainActivity extends Activity {
             }
             synchronized(DATA){
                 if(!email.equals(p.getString("account",""))||!doc.equals(p.getString("doc","")))return;
-                p.edit().putBoolean("pending",!snapshot.equals(p.getString("rows",""))).putString("status",java.text.DateFormat.getDateTimeInstance(3,3).format(new Date())).apply();
+                p.edit().putBoolean("pending",!snapshot.equals(localRows(p))).putString("status",java.text.DateFormat.getDateTimeInstance(3,3).format(new Date())).apply();
             }
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed())return;
@@ -1296,7 +1396,7 @@ public class MainActivity extends Activity {
             long checked=p.getLong("checkedDay",today);
             if(checked>=today)return false;
             try{
-                JSONArray list=new JSONArray(p.getString("rows","[]"));
+                JSONArray list=new JSONArray(localRows(p));
                 long promoted=promote(list,checked,today,System.currentTimeMillis());
                 if(promoted!=Long.MIN_VALUE){
                     groupPage=0;
@@ -1313,7 +1413,7 @@ public class MainActivity extends Activity {
     }
     JSONArray rows() throws JSONException{
         rollover();
-        return new JSONArray(store().getString("rows","[]"));
+        return new JSONArray(localRows(store()));
     }
     static String localNumber(String raw,boolean mobile){
         String value=raw.trim().replaceAll("[‎‏؜]","");
@@ -2023,6 +2123,7 @@ public class MainActivity extends Activity {
         List<JSONObject> entries=pendingReport;java.time.LocalDate day=pendingDay;boolean archive=pendingArchive,daily=pendingDaily,weekly=pendingWeekly;
         pendingReport=null;pendingDay=null;
         if(uri==null)return;
+        if(!contentFile(uri)){message("اختر موقع حفظ صالحًا");return;}
         if(entries==null||day==null){message("أعد اختيار PDF لحفظ التقرير");return;}
         BACKUP.execute(()->{
             try{
@@ -2587,9 +2688,11 @@ public class MainActivity extends Activity {
             return button;
         }
         protected void onCreate(Bundle b){
-            super.onCreate(b);getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            super.onCreate(b);
+            if(android.os.Build.VERSION.SDK_INT>=33)setRecentsScreenshotEnabled(false);
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
-            root.setFitsSystemWindows(true);root.setBackgroundColor(NIGHT);
+            root.setFilterTouchesWhenObscured(true);root.setFitsSystemWindows(true);root.setBackgroundColor(NIGHT);
             hint=new TextView(this);hint.setGravity(Gravity.CENTER);hint.setTextColor(WHITE);hint.setTextSize(16);hint.setMaxLines(1);hint.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
             hint.setText(SCAN_HINT);
             hint.setPadding(px(12),px(9),px(12),px(9));FrameLayout header=new FrameLayout(this);
@@ -3047,7 +3150,7 @@ public class MainActivity extends Activity {
                 synchronized(DATA){
                     if(token!=generation)return;
                     SharedPreferences prefs=getSharedPreferences(getIntent().getStringExtra("scope"),0);
-                    JSONArray rows=new JSONArray(prefs.getString("rows","[]"));
+                    JSONArray rows=new JSONArray(localRows(prefs));
                     long day=getIntent().getLongExtra("day",0);
                     String conflict=null;
                     for(int j=0;j<rows.length();j++){
@@ -3073,7 +3176,7 @@ public class MainActivity extends Activity {
                         .put("phone",d[3]).put("num",d[2]).put("program","2".equals(d[4])?"حساب المواطن":"1".equals(d[4])?"الضمان الاجتماعي":"")
                         .put("time",System.currentTimeMillis()));
                     if(token!=generation)return;
-                    SharedPreferences.Editor edit=prefs.edit().putString("rows",rows.toString());
+                    SharedPreferences.Editor edit=putRows(prefs.edit(),sealRows(rows.toString()));
                     if(getIntent().getBooleanExtra("linked",false))edit.putBoolean("pending",true);
                     if(!edit.commit()){status(token,"تعذّر الحفظ",null);return;}
                     seen.add(d[2]);
@@ -3105,13 +3208,22 @@ public class MainActivity extends Activity {
     boolean reading;
     TextView note;
     View cameraButton,confirm;
-    File photo(){return new File(getCacheDir(),"visit.jpg");}
+    static void copyLimited(InputStream in,OutputStream out,int limit)throws IOException{
+        if(in==null)throw new IOException();
+        byte[] buf=new byte[32768];
+        int n;
+        while((n=in.read(buf))!=-1){
+            if(n<=0||n>limit)throw new IOException("File size limit");
+            out.write(buf,0,n);
+            limit-=n;
+        }
+    }
     void capture(){
         if(reading)return;
         if(checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{android.Manifest.permission.CAMERA},73);return;
         }
-        photo().delete();
+        new File(getCacheDir(),"visit.jpg").delete();
         startActivityForResult(new Intent(this,LiveCamera.class).putExtra("scope",visitScope())
             .putExtra("day",headingDate().toEpochDay()).putExtra("linked",!profile.isEmpty()||store().contains("account")||store().contains("doc")),81);
     }
@@ -3144,30 +3256,28 @@ public class MainActivity extends Activity {
             if(result==RESULT_OK&&data!=null)importMedia(data.getData(),code==74);
             return;
         }
-        if(code!=71 && code!=72)return;
-
-        if(result!=RESULT_OK || screen!=7){photo().delete();return;}
-        if(code==71&&data!=null)laptop=data.getBooleanExtra("screenMode",false);
-        split=code==71&&data!=null?data.getFloatExtra("split",.5f):.5f;
-        Uri picked=code==72&&data!=null?data.getData():null;
+        if(code!=72||result!=RESULT_OK||screen!=7||reading)return;
+        Uri picked=data==null?null:data.getData();
+        if(!contentFile(picked)){message("تعذّر فتح الصورة");return;}
+        split=.5f;
+        int owner=session;
         remember();reading=true;setBusy(true);
         note.setText(laptop?"جارٍ القراءة…":"جارٍ القراءة…");
         String[] output={"",""};
         new Thread(()->{
             ArrayList<String[]> found=new ArrayList<>();
             try{
-                if(picked!=null){
-                    try(InputStream in=getContentResolver().openInputStream(picked);FileOutputStream out=new FileOutputStream(photo())){
-                        byte[] buf=new byte[32768];int n;
-                        while((n=in.read(buf))!=-1)out.write(buf,0,n);
+                File imageFile=File.createTempFile("visit-",".img",getCacheDir());
+                try{
+                    try(InputStream in=getContentResolver().openInputStream(picked);FileOutputStream out=new FileOutputStream(imageFile)){
+                        copyLimited(in,out,64*1024*1024);
                     }
-                }
-                found.addAll(recognize(output));
+                    found.addAll(recognize(output,imageFile));
+                }finally{imageFile.delete();}
             }catch(Exception|LinkageError|OutOfMemoryError ex){}
-            finally{photo().delete();}
             runOnUiThread(()->{
                 reading=false;
-                if(isDestroyed()||isFinishing()||screen!=7)return;
+                if(isDestroyed()||isFinishing()||screen!=7||session!=owner)return;
                 setBusy(false);
                 if(laptop){
                     blocks=output;
@@ -3178,9 +3288,8 @@ public class MainActivity extends Activity {
                     }
                 }
                 if(found.isEmpty()){note.setText("قرّب الكاميرا وأظهر الاسم والمدينة والجوال.");return;}
-                if(code!=71)drafts.clear();
+                drafts.clear();
                 drafts.addAll(found);renderDraft();
-                if(code==71)draftArea.post(()->draftArea.requestRectangleOnScreen(new Rect(0,0,draftArea.getWidth(),Math.min(dp(245),draftArea.getHeight())),false));
                 note.setText("");
             });
         }).start();
@@ -3205,11 +3314,12 @@ public class MainActivity extends Activity {
         }
         return base;
     }
-    ArrayList<String[]> recognize(String[] output) throws IOException{
+    ArrayList<String[]> recognize(String[] output,File imageFile) throws IOException{
         File base=prepareModels(this);
-        String path=photo().getAbsolutePath();
+        String path=imageFile.getAbsolutePath();
         BitmapFactory.Options opts=new BitmapFactory.Options();
         opts.inJustDecodeBounds=true;BitmapFactory.decodeFile(path,opts);
+        if(opts.outWidth<=0||opts.outHeight<=0||(long)opts.outWidth*opts.outHeight>250000000L)throw new IOException();
         opts.inSampleSize=1;while(Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>2700)opts.inSampleSize*=2;
         opts.inJustDecodeBounds=false;opts.inPreferredConfig=Bitmap.Config.ARGB_8888;
         int orientation=new android.media.ExifInterface(path).getAttributeInt("Orientation",1);
@@ -3433,7 +3543,7 @@ public class MainActivity extends Activity {
         LinearLayout buttons=line();
         buttons.addView(action("نسخ",PALE,GREEN,v->{
             android.content.ClipboardManager clip=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
-            clip.setPrimaryClip(ClipData.newPlainText("نص الشاشة",upper.getText()+"\n"+lower.getText()));
+            clip.setPrimaryClip(privateClip("نص الشاشة",upper.getText()+"\n"+lower.getText()));
         }),new LinearLayout.LayoutParams(0,dp(54),1));
         buttons.addView(action("تعبئة",GREEN,WHITE,v->{
             ArrayList<String[]> proposed=fromBlocks(upper.getText().toString(),lower.getText().toString());
@@ -3519,24 +3629,27 @@ public class MainActivity extends Activity {
         }finally{api.recycle();}
     }
     void importMedia(Uri uri,boolean video){
-        if(uri==null||reading||screen!=7)return;
+        if(!contentFile(uri)||reading||screen!=7)return;
+        final int owner=session;
         reading=true;setBusy(true);note.setText("جارٍ الاستيراد…");
         new Thread(()->{
             ArrayList<String[]> loaded=new ArrayList<>();
             try{
-                if(!"content".equals(uri.getScheme()))throw new IOException();
                 if(video)loaded.addAll(videoRows(uri));
-                else try(BufferedReader reader=new BufferedReader(new InputStreamReader(getContentResolver().openInputStream(uri),"UTF-8"))){
+                else try(InputStream input=getContentResolver().openInputStream(uri);ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
+                    copyLimited(input,bytes,2*1024*1024);
+                    BufferedReader reader=new BufferedReader(new StringReader(bytes.toString("UTF-8")));
                     String s;
                     while(loaded.size()<300&&(s=reader.readLine())!=null){
+                        if(s.length()>=300)continue;
                         String[] v=s.split(",",-1);
-                        if(v.length==4 && s.length()<300 && v[2].matches("7[0-9]{6}"))loaded.add(v);
+                        if(v.length==4 && v[2].matches("7[0-9]{5,6}"))loaded.add(v);
                     }
                 }
             }catch(Exception|LinkageError|OutOfMemoryError ignored){}
             runOnUiThread(()->{
                 reading=false;
-                if(isDestroyed()||isFinishing()||screen!=7)return;
+                if(isDestroyed()||isFinishing()||screen!=7||session!=owner)return;
                 setBusy(false);
                 if(loaded.isEmpty()){note.setText("لم تتضح أرقام الزيارات");return;}
                 remember();
@@ -3572,9 +3685,10 @@ public class MainActivity extends Activity {
         try{
             media.setDataSource(this,uri);
             long ms=Long.parseLong(media.extractMetadata(9));
+            if(ms<=0||ms>Long.MAX_VALUE/48000L)throw new IOException();
             int count=(int)Math.min(48,Math.max(2,ms/375+2));
             for(int i=0;i<count&&!isDestroyed()&&!isFinishing();i++){
-                final int n=i+1;runOnUiThread(()->note.setText("قراءة الفيديو  "+n+" / "+count));
+                final int n=i+1;runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&screen==7&&reading&&note!=null)note.setText("قراءة الفيديو  "+n+" / "+count);});
                 Bitmap frame=media.getFrameAtTime(Math.max(0,ms-80)*1000L*i/(count-1),android.media.MediaMetadataRetriever.OPTION_CLOSEST);
                 if(frame==null)continue;
                 try{
@@ -3769,7 +3883,7 @@ public class MainActivity extends Activity {
         return manualDate;
     }
     long primaryDay(SharedPreferences prefs,long today)throws JSONException{
-        JSONArray entries=new JSONArray(prefs.getString("rows","[]"));
+        JSONArray entries=new JSONArray(localRows(prefs));
         long automatic=resolveDay(entries,today,
             prefs.getLong("checkedDay",prefs.getLong("headingSelectedOn",Long.MIN_VALUE)),
             prefs.getLong("headingDay",Long.MIN_VALUE));
@@ -4545,14 +4659,17 @@ public class MainActivity extends Activity {
         try{startActivity(intent);return true;}
         catch(ActivityNotFoundException|SecurityException e){return false;}
     }
-    void copyVisitPhone(String number){
-        ClipData data=ClipData.newPlainText("رقم الجوال",number);
-        if(android.os.Build.VERSION.SDK_INT>=33){
+    static ClipData privateClip(String label,CharSequence value){
+        ClipData data=ClipData.newPlainText(label,value);
+        {
             android.os.PersistableBundle flags=new android.os.PersistableBundle();
             flags.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE,true);
             data.getDescription().setExtras(flags);
         }
-        ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(data);
+        return data;
+    }
+    void copyVisitPhone(String number){
+        ((ClipboardManager)getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(privateClip("رقم الجوال",number));
     }
     void choosePhone(String raw,String person){
         String number=localNumber(raw,true);

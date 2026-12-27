@@ -30,13 +30,13 @@ jobs:
           jarpath="$ANDROID_HOME/platforms/android-35/android.jar"
           mkdir -p build/{classes,dex}
           mkdir -p build/assets
-          curl -fsSL --retry 2 https://jitpack.io/cz/adaptech/tesseract4android/tesseract4android/4.9.0/tesseract4android-4.9.0.aar -o build/ocr.aar
+          curl -fsSL --retry 5 https://jitpack.io/cz/adaptech/tesseract4android/tesseract4android/4.9.0/tesseract4android-4.9.0.aar -o build/ocr.aar
+          echo "bce5d6413a1a5ae3d7240033fbbc851ba3217d0a08d9769400e17a077f42cb2a  build/ocr.aar" | sha256sum -c -
           unzip -q build/ocr.aar classes.jar 'jni/*' -d build
           mv build/jni build/lib
           for lang in ara eng; do
-            curl -fsSL --retry 2 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/$lang.traineddata" -o "build/assets/$lang.traineddata"
+            curl -fsSL --retry 5 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/$lang.traineddata" -o "build/assets/$lang.traineddata"
           done
-          echo "bce5d6413a1a5ae3d7240033fbbc851ba3217d0a08d9769400e17a077f42cb2a  build/ocr.aar" | sha256sum -c -
           echo "e3206d3dc87fd50c24a0fb9f01838615911d25168f4e64415244b67d2bb3e729  build/assets/ara.traineddata" | sha256sum -c -
           echo "7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2  build/assets/eng.traineddata" | sha256sum -c -
           mkdir -p src/sa/mosaedi/visits
@@ -45,11 +45,12 @@ jobs:
           cp -r build/assets models
           curl -fsSL --retry 3 https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/ara.traineddata -o models/ara_best.traineddata
           test "$(stat -c%s models/ara_best.traineddata)" -gt "$(stat -c%s models/ara.traineddata)"
-          sha256sum models/ara_best.traineddata
+          echo "ab9d157d8e38ca00e7e39c7d5363a5239e053f5b0dbdb3167dde9d8124335896  models/ara_best.traineddata" | sha256sum -c -
           gradle --no-daemon assembleRelease assembleDebug
           cp build/outputs/apk/release/*unsigned.apk build/signing-input.bin
           cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" build/apksigner.jar
           curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o build/json.jar
+          echo "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed  build/json.jar" | sha256sum -c -
       - uses: actions/upload-artifact@v4
         with:
           name: Developer-only-offline-signing-NOT-installable
@@ -97,6 +98,15 @@ jobs:
           adb shell "run-as $app sh -c 'cat > shared_prefs/visits.xml'" < /tmp/visits.xml
           adb shell am start -W -n "$app/.MainActivity"
           sleep 6
+          adb exec-out run-as "$app" cat shared_prefs/visits.xml > /tmp/migrated.xml
+          grep -q 'visits-gcm-v1:' /tmp/migrated.xml
+          if grep -q '735625' /tmp/migrated.xml; then exit 1; fi
+          adb shell am force-stop "$app"
+          adb shell am start -W -n "$app/.MainActivity"
+          sleep 4
+          adb shell uiautomator dump /sdcard/visits_ui.xml
+          adb exec-out cat /sdcard/visits_ui.xml > /tmp/visits_ui.xml
+          grep -q 'محمد سعد' /tmp/visits_ui.xml
           adb exec-out screencap -p > visits.png
           adb shell input swipe 65 730 685 730 290
           sleep 1
