@@ -430,7 +430,10 @@ public class MainActivity extends Activity {
         int size=dp(Math.max(114,Math.min(160,visitHeight()/5)));stack.addView(crest,size,size);
         stack.addView(text("مساعد+",38,WHITE),-1,dp(84));
         stack.addView(new View(this),new LinearLayout.LayoutParams(1,0,1));
-        googleButton=action("GOOGLE",WHITE,NIGHT,v->chooseGoogle());
+        googleButton=new com.google.android.gms.common.SignInButton(this);
+        googleButton.setSize(com.google.android.gms.common.SignInButton.SIZE_WIDE);
+        googleButton.setColorScheme(com.google.android.gms.common.SignInButton.COLOR_LIGHT);
+        googleButton.setOnClickListener(v->chooseGoogle());
         stack.addView(googleButton,-1,dp(60));
         loginInfo=text("",14,WHITE);loginInfo.setSingleLine(false);loginInfo.setMaxLines(6);
         loginInfo.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -641,12 +644,14 @@ public class MainActivity extends Activity {
         String status=p.getBoolean("pending",false)?"بانتظار النسخ":p.getString("status","");
         syncLabel.setText((account.isEmpty()?(file.isEmpty()?"": "ملف النسخ"):account)+"  "+status);
     }
-    Button enterButton,googleButton;
+    Button enterButton;
+    com.google.android.gms.common.SignInButton googleButton;
     com.google.firebase.auth.FirebaseAuth auth;
     String webId;
     void initGoogle(){
         try{
-            JSONObject config=new JSONObject(readAll(getAssets().open("auth.json")));
+            JSONObject config;
+            try(InputStream input=getAssets().open("auth.json")){config=new JSONObject(readAll(input));}
             webId=config.getString("webId");
             if(com.google.firebase.FirebaseApp.getApps(this).isEmpty()){
                 com.google.firebase.FirebaseApp.initializeApp(getApplicationContext(),
@@ -661,7 +666,7 @@ public class MainActivity extends Activity {
     void loginBusy(boolean busy){
         enterButton.setEnabled(!busy);
         googleButton.setEnabled(!busy);
-        googleButton.setText(busy?"جارٍ تسجيل الدخول…":"GOOGLE");
+        googleButton.setAlpha(busy?0.65f:1f);
     }
     TextView loginInfo;
     int loginAttempt;
