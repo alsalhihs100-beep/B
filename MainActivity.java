@@ -4047,20 +4047,33 @@ public class MainActivity extends Activity {
         show(7);
     }
     void pickWeekday(){
-        java.time.LocalDate day=headingDate();
-        int start=day.getDayOfWeek().getValue()-1;
-        LinearLayout card=column();android.app.Dialog dialog=modal(card,320);
-        card.addView(text("اختر اليوم",18,INK),-1,dp(40));
         java.time.LocalDate today=java.time.LocalDate.now(RIYADH);
+        java.time.LocalDate selected=chosenDay==null?today:chosenDay;
+        LinearLayout card=column();
+        android.app.Dialog dialog=modal(card,224);
+        card.setPadding(dp(10),dp(8),dp(10),dp(10));
+        card.addView(text("اختر اليوم",18,INK),-1,dp(36));
         for(int n=0;n<7;n++){
-            int idx=(n+6)%7;
-            java.time.LocalDate value=idx==start?day:today.with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.of(idx+1)));
-            TextView option=gridText(weekNames[idx]+"   ·   "+displayDay(value),16,idx==start?PLUM:INK,false);
-            if(idx==start)option.setBackground(panel(0xffedeaff,14));
-            option.setOnClickListener(v->{dialog.dismiss();saveDay(value);});card.addView(option,-1,dp(48));
+            java.time.LocalDate value=today.plusDays(n);
+            String name=weekNames[value.getDayOfWeek().getValue()-1];
+            boolean active=value.equals(selected);
+            int ink=active?PLUM:INK;
+            LinearLayout option=line();
+            option.setPadding(dp(9),0,dp(9),0);
+            if(active)option.setBackground(panel(0xffedeaff,13));
+            option.setContentDescription((n==0?"اليوم، ":"")+name+" "+value);
+            option.setSelected(active);
+            TextView weekday=gridText(name,16,ink,false);
+            TextView date=gridText(displayDay(value),16,ink,false);
+            date.setTextDirection(View.TEXT_DIRECTION_LTR);
+            option.addView(weekday,new LinearLayout.LayoutParams(0,-1,4));
+            option.addView(gridText("·",17,n==0?PLUM:SLATE,false),dp(14),-1);
+            option.addView(date,new LinearLayout.LayoutParams(0,-1,5));
+            option.setOnClickListener(v->{dialog.dismiss();saveDay(value);});
+            card.addView(option,-1,dp(44));
         }
-        LinearLayout keys=line();card.addView(keys,-1,-2);
-        keys.addView(modalKey("إلغاء",0xffeff1f8,INK,v->dialog.dismiss()),new LinearLayout.LayoutParams(0,dp(48),1));
+        card.addView(new View(this),-1,dp(4));
+        card.addView(modalKey("إلغاء",0xffeff1f8,INK,v->dialog.dismiss()),-1,dp(44));
         dialog.show();
     }
     void pickDate(){calendarSheet(headingDate(),false,this::saveDay);}

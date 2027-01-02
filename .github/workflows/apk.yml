@@ -119,6 +119,60 @@ jobs:
           adb exec-out cat /sdcard/visits_ui.xml > /tmp/visits_ui.xml
           grep -q 'محمد سعد' /tmp/visits_ui.xml || { adb logcat -d -b crash | tail -40; cat /tmp/visits_ui.xml; exit 1; }
           adb exec-out screencap -p > visits.png
+          python3 - <<'PY'
+          import datetime as dt, re, subprocess, xml.etree.ElementTree as ET
+          from zoneinfo import ZoneInfo
+          nodes=ET.parse('/tmp/visits_ui.xml').iter('node')
+          trigger=next(n for n in nodes if n.get('content-desc')=='تغيير اليوم')
+          a,b,c,d=map(int,re.findall(r'\d+',trigger.get('bounds')))
+          subprocess.run(['adb','shell','input','tap',str((a+c)//2),str((b+d)//2)],check=True)
+          PY
+          sleep 1
+          adb exec-out screencap -p > weekdays.png
+          adb shell uiautomator dump /sdcard/week.xml
+          adb exec-out cat /sdcard/week.xml > /tmp/week.xml
+          python3 - <<'PY'
+          import datetime as dt, re, subprocess, xml.etree.ElementTree as ET
+          from zoneinfo import ZoneInfo
+          today=dt.datetime.fromtimestamp(int(subprocess.check_output(['adb','shell','date','+%s'])),ZoneInfo('Asia/Riyadh')).date()
+          rows=[n.get('content-desc','') for n in ET.parse('/tmp/week.xml').iter('node') if re.search(r'\d{4}-\d{2}-\d{2}
+          adb shell input swipe 65 730 685 730 290
+          sleep 1
+          adb exec-out screencap -p > swipe.png
+          adb shell input tap 452 730
+          sleep 1
+          adb exec-out screencap -p > actions.png
+          adb shell input keyevent 4
+          sleep 1
+          adb shell input tap 145 2240
+          sleep 1
+          adb exec-out screencap -p > form.png
+          for density in 540 390; do
+            adb shell am force-stop "$app"
+            adb shell wm density "$density"
+            sleep 2
+            adb shell am start -W -n "$app/.MainActivity"
+            sleep 2
+            adb exec-out screencap -p > size-$density.png
+          done
+          adb shell dumpsys activity activities | grep -m1 'mResumedActivity' || true
+          adb logcat -d -b crash > /tmp/crashes.txt
+          if grep -Fq 'Process: sa.mosaedi.visits,' /tmp/crashes.txt; then tail -40 /tmp/crashes.txt; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-preview
+          path: |
+            visits.png
+            weekdays.png
+            swipe.png
+            actions.png
+            form.png
+            size-*.png
+,n.get('content-desc',''))]
+          assert len(rows)==7 and all(r.endswith(str(today+dt.timedelta(days=i))) for i,r in enumerate(rows)),rows
+          PY
+          adb shell input keyevent 4
+          sleep 1
           adb shell input swipe 65 730 685 730 290
           sleep 1
           adb exec-out screencap -p > swipe.png
