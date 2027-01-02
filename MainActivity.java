@@ -1918,6 +1918,13 @@ public class MainActivity extends Activity {
         return b;
     }
     // Prefill only. Never submit the form or mark the local visit complete.
+    // Required by the fixed HTTPS form. No native bridge, file access or arbitrary navigation.
+    @android.annotation.SuppressLint("SetJavaScriptEnabled")
+    private static void enableVisitForm(android.webkit.WebSettings config){
+        config.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        config.setJavaScriptCanOpenWindowsAutomatically(false);
+        config.setJavaScriptEnabled(true);
+    }
     void previewVisit(String raw){
         String number=digits(raw.trim());
         if(!raw.trim().equals("")&&raw.trim().matches("[٠-٩۰-۹0-9]+")&&number.matches("7[0-9]{5,6}")){
@@ -1935,13 +1942,16 @@ public class MainActivity extends Activity {
             settings.setAllowContentAccess(false);
             settings.setGeolocationEnabled(false);
             settings.setDomStorageEnabled(true);
-            settings.setJavaScriptEnabled(true);
+            enableVisitForm(settings);
             web.setWebViewClient(new android.webkit.WebViewClient(){
                 int generation;
                 public boolean shouldOverrideUrlLoading(android.webkit.WebView view,android.webkit.WebResourceRequest req){
                     return req.isForMainFrame()&&!url.equals(req.getUrl().toString());
                 }
-                public void onPageStarted(android.webkit.WebView view,String page,android.graphics.Bitmap icon){generation++;}
+                public void onPageStarted(android.webkit.WebView view,String page,android.graphics.Bitmap icon){
+                    generation++;
+                    if(!url.equals(page)){view.stopLoading();status.setText("تم إيقاف الانتقال خارج صفحة الفريق");}
+                }
                 public void onPageFinished(android.webkit.WebView view,String page){
                     if(url.equals(page))fill(++generation,0);
                 }
