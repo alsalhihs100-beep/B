@@ -1515,6 +1515,11 @@ public class MainActivity extends Activity {
         return new JSONObject(row.toString()).put("removedPeriods",row.optInt("removedPeriods",0)|(1<<period))
             .put("trashRev"+period,trashRev(row,period)+1).put("trashTime",System.currentTimeMillis());
     }
+    // A daily deletion is one persisted change with a sync revision for each report.
+    static JSONObject removeDailyVisit(JSONObject row)throws JSONException{
+        for(int period=0;period<3;period++)row=removeFrom(row,period);
+        return row;
+    }
     // Each period has its own revision. Odd means deleted, even means restored.
     static long trashRev(JSONObject row,int p){
         return row.optLong("trashRev"+p,removedFrom(row,p)?1L:0L);
@@ -2408,7 +2413,7 @@ public class MainActivity extends Activity {
                     ||source.optLong("modified")!=all.getJSONObject(found).optLong("modified")){
                     message("تغيّرت الزيارة، راجع السجل");show(4);return;
                 }
-                all.put(found,removeFrom(all.getJSONObject(found),0));
+                all.put(found,removeDailyVisit(all.getJSONObject(found)));
                 if(persist(all))show(4);else message("تعذّر حفظ التغيير");
             }catch(JSONException e){message("تعذّر تحديث الزيارة");}
         }
@@ -2452,7 +2457,7 @@ public class MainActivity extends Activity {
             }
             LinearLayout actions=line();actions.setGravity(Gravity.CENTER);
             Button remove=action("حذف",0xffffe5f0,0xffac184d,
-                v->askVisit("حذف الزيارة من اليومية فقط؟",item.optString("person"),"حذف","رجوع",ROSE,()->deleteToday(item)));
+                v->askVisit("حذف الزيارة من اليوم والأسبوع والشهر؟",item.optString("person"),"حذف","رجوع",ROSE,()->deleteToday(item)));
             remove.setTextSize(14);remove.setMinWidth(0);remove.setMinimumWidth(0);
             remove.setPadding(0,0,0,0);actions.addView(remove,dp(64),dp(48));
             row.addView(actions,widths[5],-1);
