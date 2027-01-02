@@ -123,7 +123,7 @@ jobs:
           import datetime as dt, re, subprocess, xml.etree.ElementTree as ET
           from zoneinfo import ZoneInfo
           nodes=ET.parse('/tmp/visits_ui.xml').iter('node')
-          trigger=next(n for n in nodes if n.get('content-desc')=='تغيير اليوم')
+          trigger=next(n for n in nodes if n.get('content-desc','').startswith('تغيير اليوم'))
           a,b,c,d=map(int,re.findall(r'\d+',trigger.get('bounds')))
           subprocess.run(['adb','shell','input','tap',str((a+c)//2),str((b+d)//2)],check=True)
           PY
