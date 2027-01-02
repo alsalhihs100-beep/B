@@ -1917,7 +1917,56 @@ public class MainActivity extends Activity {
         b.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         return b;
     }
+    // Prefill only. Never submit the form or mark the local visit complete.
+    void previewVisit(String raw){
+        String number=digits(raw.trim());
+        if(!raw.trim().equals("")&&raw.trim().matches("[٠-٩۰-۹0-9]+")&&number.matches("7[0-9]{5,6}")){
+            final String url="https://field-visit-pwo-2026.web.app/?team=ahad-tharban";
+            android.app.Dialog dialog=new android.app.Dialog(this,android.R.style.Theme_Material_Light_NoActionBar);
+            LinearLayout layout=column();
+            TextView status=text("بانتظار حقل رقم الزيارة",15,INK);
+            layout.addView(status,-1,dp(56));
+            android.webkit.WebView web=new android.webkit.WebView(this);
+            layout.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+            layout.addView(action("رجوع",SEA,WHITE,v->dialog.dismiss()),-1,dp(52));
+            dialog.setContentView(layout);
+            android.webkit.WebSettings settings=web.getSettings();
+            settings.setAllowFileAccess(false);
+            settings.setAllowContentAccess(false);
+            settings.setGeolocationEnabled(false);
+            settings.setDomStorageEnabled(true);
+            settings.setJavaScriptEnabled(true);
+            web.setWebViewClient(new android.webkit.WebViewClient(){
+                int generation;
+                public boolean shouldOverrideUrlLoading(android.webkit.WebView view,android.webkit.WebResourceRequest req){
+                    return req.isForMainFrame()&&!url.equals(req.getUrl().toString());
+                }
+                public void onPageStarted(android.webkit.WebView view,String page,android.graphics.Bitmap icon){generation++;}
+                public void onPageFinished(android.webkit.WebView view,String page){
+                    if(url.equals(page))fill(++generation,0);
+                }
+                void fill(int token,int attempt){
+                    if(token!=generation||!dialog.isShowing()||!url.equals(web.getUrl()))return;
+                    String script="(function(){\n if(location.origin!=='https://field-visit-pwo-2026.web.app'||new URLSearchParams(location.search).get('team')!=='ahad-tharban')return 'stop';\n const fields=Array.from(document.querySelectorAll('input')).filter(e=>['number','tel','text'].includes(e.type)&&!e.disabled&&!e.readOnly&&e.getClientRects().length&&/رقم الزيارة/.test([e.placeholder,e.getAttribute('aria-label'),...Array.from(e.labels||[],l=>l.textContent)].join(' ')));\n if(fields.length!==1)return 'wait';\n const field=fields[0], number='"+number+"';\n if(field.value&&field.value!==number)return 'occupied';\n if(!field.value){\n Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,number);\n field.dispatchEvent(new Event('input',{bubbles:true}));\n }\n return field.value===number?'done':'stop';\n})()";
+                    web.evaluateJavascript(script,result->{
+                        if(token!=generation||!dialog.isShowing())return;
+                        if("\"wait\"".equals(result)&&attempt<40){
+                            web.postDelayed(()->fill(token,attempt+1),500);
+                        }else if("\"done\"".equals(result)){
+                            status.setText("تمت تعبئة "+number+" فقط · لم يتم التوثيق");
+                        }else status.setText("تعذّرت التعبئة · تحقق من الحقل وتسجيل الدخول");
+                    });
+                }
+            });
+            dialog.setOnDismissListener(ignored->{web.stopLoading();layout.removeView(web);web.destroy();});
+            dialog.show();
+            web.loadUrl(url);
+        }else message("رقم الزيارة ٦ أو ٧ خانات يبدأ بـ٧");
+    }
     void askVisit(String title,String detail,String yes,String no,int tone,Runnable apply){
+        askVisit(title,detail,yes,no,tone,apply,null);
+    }
+    void askVisit(String title,String detail,String yes,String no,int tone,Runnable apply,String number){
         LinearLayout card=column();android.app.Dialog d=modal(card,248);
         card.setPadding(dp(8),dp(10),dp(8),dp(8));
         card.setBackground(panel(0xfffcfcff,18));
@@ -1929,6 +1978,9 @@ public class MainActivity extends Activity {
             info.setTextDirection(View.TEXT_DIRECTION_RTL);
             card.addView(info,-1,-2);
         }
+        if(number!=null)card.addView(modalKey("تعبئة رقم الزيارة فقط",PLUM,WHITE,v->{
+            d.dismiss();previewVisit(number);
+        }),-1,dp(48));
         LinearLayout keys=line();keys.setPadding(0,dp(6),0,0);card.addView(keys,-1,-2);
         keys.addView(modalKey(yes,tone,WHITE,v->{if(d.isShowing()){d.dismiss();apply.run();}}),new LinearLayout.LayoutParams(0,dp(48),1));
         keys.addView(new View(this),dp(10),1);
@@ -4958,7 +5010,7 @@ public class MainActivity extends Activity {
         if(!cancel&&checkLocked(checkStamp(r,headingDate()),java.time.ZonedDateTime.now(RIYADH)))return;
         askVisit(cancel?"هل تم إلغاء الزيارة / تحويلها لآخر / تعذّر الزيارة؟":"تنفيذ الزيارة؟",cancel?"":detail,
             cancel?"نعم":"تنفيذ",cancel?"لا":"رجوع",cancel?ROSE:SEA,
-            ()->changeVisit(r,cancel?null:"منفّذة",0));
+            ()->changeVisit(r,cancel?null:"منفّذة",0),cancel?null:r.optString("num"));
 
     }
     void visitButtons(LinearLayout box,JSONObject r,int[] widths){
