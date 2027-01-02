@@ -648,11 +648,18 @@ public class MainActivity extends Activity {
     com.google.android.gms.common.SignInButton googleButton;
     com.google.firebase.auth.FirebaseAuth auth;
     String webId;
+    String googleConfigError="تعذّرت قراءة إعدادات Google";
     void initGoogle(){
+        webId=null;auth=null;
         try{
             JSONObject config;
             try(InputStream input=getAssets().open("auth.json")){config=new JSONObject(readAll(input));}
-            webId=config.getString("webId");
+            if(!getPackageName().equals(config.optString("packageName",getPackageName()))){
+                googleConfigError="إعدادات Google تخص تطبيقًا آخر";return;
+            }
+            for(String key:new String[]{"webId","applicationId","apiKey","projectId"})
+                if(config.getString(key).trim().isEmpty())throw new JSONException(key);
+            webId=config.getString("webId").trim();
             if(com.google.firebase.FirebaseApp.getApps(this).isEmpty()){
                 com.google.firebase.FirebaseApp.initializeApp(getApplicationContext(),
                     new com.google.firebase.FirebaseOptions.Builder()
@@ -661,7 +668,8 @@ public class MainActivity extends Activity {
                     .setProjectId(config.getString("projectId")).build());
             }
             auth=com.google.firebase.auth.FirebaseAuth.getInstance();
-        }catch(Exception ignored){auth=null;}
+        }catch(FileNotFoundException missing){googleConfigError="ملف إعدادات Google غير مضمّن في النسخة";}
+        catch(Exception invalid){googleConfigError="إعدادات Google غير صالحة لهذه النسخة";}
     }
     void loginBusy(boolean busy){
         enterButton.setEnabled(!busy);
@@ -677,8 +685,9 @@ public class MainActivity extends Activity {
         loginInfo.setText(reason);
     }
     void chooseGoogle(){
+        if(googleButton==null||!googleButton.isEnabled())return;
         if(auth==null)initGoogle();
-        if(auth==null||webId==null){loginError("إعدادات Firebase غير متاحة لهذه النسخة");return;}
+        if(auth==null||webId==null){loginError(googleConfigError);return;}
         int state=com.google.android.gms.common.GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(this);
         if(state!=0){
             loginError("خدمات Google Play غير متاحة. رمز الخطأ "+state);
@@ -696,7 +705,7 @@ public class MainActivity extends Activity {
                 signal.cancel();
             }
         },60000);
-        requestAccount(attempt,true);
+        requestAccount(attempt,false);
     }
     boolean currentLogin(int id){
         return id==loginAttempt&&screen==0&&!isDestroyed()&&!isFinishing();
@@ -745,12 +754,12 @@ public class MainActivity extends Activity {
                             loginError("رفض Google إعداد التطبيق. تحقق من حزمة Android وبصمة SHA-1 في Firebase");return;
                         }
                         if(e instanceof androidx.credentials.exceptions.GetCredentialCancellationException){
-                            loginError("لم يكتمل اختيار الحساب. إذا لم تظهر الحسابات، تحقق من بصمة التطبيق في Firebase");return;
+                            loginError("لم يكتمل اختيار الحساب. اضغط Google للمحاولة مرة أخرى");return;
                         }
-                        if(!all&&e instanceof androidx.credentials.exceptions.NoCredentialException){
+                        if(all&&e instanceof androidx.credentials.exceptions.NoCredentialException){
                             loginError("لم يتوفر حساب. أضف حساب Google في إعدادات الجهاز ثم أعد المحاولة");return;
                         }
-                        if(all&&e instanceof androidx.credentials.exceptions.NoCredentialException){requestAccount(id,false);return;}
+                        if(!all&&e instanceof androidx.credentials.exceptions.NoCredentialException){requestAccount(id,true);return;}
                         loginError("تعذّر فتح الحسابات. تحقق من حساب Google وإعدادات التطبيق • "+e.getClass().getSimpleName());
                     }
                 });
@@ -1446,6 +1455,8 @@ public class MainActivity extends Activity {
     }
     void save(){
         if(!validFields(fields))return;
+        String number=localNumber(fields[2].getText().toString(),false);
+        if(!number.isEmpty()&&!number.matches("7[0-9]{5,6}")){fields[2].setError("رقم الزيارة ٦ أو ٧ خانات يبدأ بـ٧");fields[2].requestFocus();return;}
         if(fields[0].getText().toString().trim().isEmpty()){
             fields[0].setError("الاسم مطلوب"); fields[0].requestFocus(); return;
         }
@@ -1456,6 +1467,14 @@ public class MainActivity extends Activity {
             String[] names={"person","city","num","phone"};
             for(int i=0;i<4;i++)row.put(names[i],fields[i].getText().toString().trim());
             row.put("num",localNumber(row.optString("num"),false));row.put("phone",localNumber(row.optString("phone"),true));
+            String visitNumber=row.optString("num");
+            if(!visitNumber.isEmpty()){
+                for(int i=0;i<all.length();i++){
+                    if(visitNumber.equals(digits(all.getJSONObject(i).optString("num")))){
+                        fields[2].setError("رقم الزيارة محفوظ مسبقًا");fields[2].requestFocus();return;
+                    }
+                }
+            }
             row.put("originalVisitId",java.util.UUID.randomUUID().toString());
             row.put("program",plans[choice]); row.put("time",System.currentTimeMillis());
             row.put("primaryDay",headingDate().toEpochDay());
@@ -3920,6 +3939,8 @@ public class MainActivity extends Activity {
         }
     }
     @Override protected void onDestroy(){
+        loginAttempt++;
+        if(accountRequest!=null)accountRequest.cancel();
         if(isFinishing()&&!isChangingConfigurations())forgetVisitDate();
         super.onDestroy();
     }
