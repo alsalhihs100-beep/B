@@ -49,14 +49,14 @@ jobs:
           curl -fsSL --retry 3 https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/ara.traineddata -o models/ara_best.traineddata
           test "$(stat -c%s models/ara_best.traineddata)" -gt "$(stat -c%s models/ara.traineddata)"
           echo "ab9d157d8e38ca00e7e39c7d5363a5239e053f5b0dbdb3167dde9d8124335896  models/ara_best.traineddata" | sha256sum -c -
-          sed -i "s/applicationId 'sa.mosaedi.visits'/applicationId 'sa.mosaedi.visits.prefill'/" build.gradle
-          sed -i 's/android:label="مساعد+"/android:label="مساعد+ تعبئة"/' AndroidManifest.xml
+          sed -i "s/applicationId 'sa.mosaedi.visits'/applicationId 'sa.mosaedi.visits.executeform'/" build.gradle
+          sed -i 's/android:label="مساعد+"/android:label="مساعد+ تنفيذ"/' AndroidManifest.xml
           gradle --no-daemon assembleDebug
-          cp build/outputs/apk/debug/*-debug.apk Mosaedi-20.87-prefill.apk
-          apksigner verify Mosaedi-20.87-prefill.apk
-          aapt dump badging Mosaedi-20.87-prefill.apk | grep "^package: name='sa.mosaedi.visits.prefill'"
+          cp build/outputs/apk/debug/*-debug.apk Mosaedi-20.87-execute.apk
+          apksigner verify Mosaedi-20.87-execute.apk
+          aapt dump badging Mosaedi-20.87-execute.apk | grep "^package: name='sa.mosaedi.visits.executeform'"
       - uses: actions/upload-artifact@v4
         with:
-          name: Mosaedi-20.87-prefill
-          path: Mosaedi-20.87-prefill.apk
+          name: Mosaedi-20.87-execute
+          path: Mosaedi-20.87-execute.apk
           if-no-files-found: error
