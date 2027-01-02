@@ -1917,66 +1917,7 @@ public class MainActivity extends Activity {
         b.setAutoSizeTextTypeUniformWithConfiguration(10,15,1,android.util.TypedValue.COMPLEX_UNIT_SP);
         return b;
     }
-    // Prefill only. Never submit the form or mark the local visit complete.
-    // Required by the fixed HTTPS form. No native bridge, file access or arbitrary navigation.
-    @android.annotation.SuppressLint("SetJavaScriptEnabled")
-    private static void enableVisitForm(android.webkit.WebSettings config){
-        config.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        config.setJavaScriptCanOpenWindowsAutomatically(false);
-        config.setJavaScriptEnabled(true);
-    }
-    void previewVisit(String raw){
-        String number=digits(raw.trim());
-        if(!raw.trim().equals("")&&raw.trim().matches("[٠-٩۰-۹0-9]+")&&number.matches("7[0-9]{5,6}")){
-            final String url="https://field-visit-pwo-2026.web.app/?team=ahad-tharban";
-            android.app.Dialog dialog=new android.app.Dialog(this,android.R.style.Theme_Material_Light_NoActionBar);
-            LinearLayout layout=column();
-            TextView status=text("تم التنفيذ · بانتظار حقل رقم الزيارة",15,INK);
-            layout.addView(status,-1,dp(56));
-            android.webkit.WebView web=new android.webkit.WebView(this);
-            layout.addView(web,new LinearLayout.LayoutParams(-1,0,1));
-            layout.addView(action("رجوع",SEA,WHITE,v->dialog.dismiss()),-1,dp(52));
-            dialog.setContentView(layout);
-            android.webkit.WebSettings settings=web.getSettings();
-            settings.setAllowFileAccess(false);
-            settings.setAllowContentAccess(false);
-            settings.setGeolocationEnabled(false);
-            settings.setDomStorageEnabled(true);
-            enableVisitForm(settings);
-            web.setWebViewClient(new android.webkit.WebViewClient(){
-                int generation;
-                public boolean shouldOverrideUrlLoading(android.webkit.WebView view,android.webkit.WebResourceRequest req){
-                    return req.isForMainFrame()&&!url.equals(req.getUrl().toString());
-                }
-                public void onPageStarted(android.webkit.WebView view,String page,android.graphics.Bitmap icon){
-                    generation++;
-                    if(!url.equals(page)){view.stopLoading();status.setText("تم إيقاف الانتقال خارج صفحة الفريق");}
-                }
-                public void onPageFinished(android.webkit.WebView view,String page){
-                    if(url.equals(page))fill(++generation,0);
-                }
-                void fill(int token,int attempt){
-                    if(token!=generation||!dialog.isShowing()||!url.equals(web.getUrl()))return;
-                    String script="(function(){\n if(location.origin!=='https://field-visit-pwo-2026.web.app'||new URLSearchParams(location.search).get('team')!=='ahad-tharban')return 'stop';\n const fields=Array.from(document.querySelectorAll('input')).filter(e=>['number','tel','text'].includes(e.type)&&!e.disabled&&!e.readOnly&&e.getClientRects().length&&/رقم الزيارة/.test([e.placeholder,e.getAttribute('aria-label'),...Array.from(e.labels||[],l=>l.textContent)].join(' ')));\n if(fields.length!==1)return 'wait';\n const field=fields[0], number='"+number+"';\n if(field.value&&field.value!==number)return 'occupied';\n if(!field.value){\n Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,number);\n field.dispatchEvent(new Event('input',{bubbles:true}));\n }\n return field.value===number?'done':'stop';\n})()";
-                    web.evaluateJavascript(script,result->{
-                        if(token!=generation||!dialog.isShowing())return;
-                        if("\"wait\"".equals(result)&&attempt<40){
-                            web.postDelayed(()->fill(token,attempt+1),500);
-                        }else if("\"done\"".equals(result)){
-                            status.setText("تم التنفيذ · تمت تعبئة "+number+" دون إرسال");
-                        }else status.setText("تعذّرت التعبئة · تحقق من الحقل وتسجيل الدخول");
-                    });
-                }
-            });
-            dialog.setOnDismissListener(ignored->{web.stopLoading();layout.removeView(web);web.destroy();});
-            dialog.show();
-            web.loadUrl(url);
-        }else message("رقم الزيارة ٦ أو ٧ خانات يبدأ بـ٧");
-    }
     void askVisit(String title,String detail,String yes,String no,int tone,Runnable apply){
-        askVisit(title,detail,yes,no,tone,apply,null);
-    }
-    void askVisit(String title,String detail,String yes,String no,int tone,Runnable apply,JSONObject visit){
         LinearLayout card=column();android.app.Dialog d=modal(card,248);
         card.setPadding(dp(8),dp(10),dp(8),dp(8));
         card.setBackground(panel(0xfffcfcff,18));
@@ -1988,15 +1929,6 @@ public class MainActivity extends Activity {
             info.setTextDirection(View.TEXT_DIRECTION_RTL);
             card.addView(info,-1,-2);
         }
-        if(visit!=null)card.addView(modalKey("تنفيذ وتوثيق",0xffc52339,WHITE,v->{
-            if(!d.isShowing())return;
-            String number=visit.optString("num").trim();
-            if(!number.matches("[٠-٩۰-۹0-9]+")||!digits(number).matches("7[0-9]{5,6}")){
-                message("رقم الزيارة ٦ أو ٧ خانات يبدأ بـ٧");return;
-            }
-            d.dismiss();
-            if(changeVisit(visit,"منفّذة",0))previewVisit(number);
-        }),-1,dp(48));
         LinearLayout keys=line();keys.setPadding(0,dp(6),0,0);card.addView(keys,-1,-2);
         keys.addView(modalKey(yes,tone,WHITE,v->{if(d.isShowing()){d.dismiss();apply.run();}}),new LinearLayout.LayoutParams(0,dp(48),1));
         keys.addView(new View(this),dp(10),1);
@@ -4993,16 +4925,16 @@ public class MainActivity extends Activity {
         if(r.optLong("scheduled")>0)return new java.text.SimpleDateFormat("dd/MM/yyyy",Locale.US).format(new Date(r.optLong("scheduled")));
         return r.optString("state","");
     }
-    boolean changeVisit(JSONObject source,String state,long date){
-        if(screen!=7||reading)return false;
+    void changeVisit(JSONObject source,String state,long date){
+        if(screen!=7||reading)return;
         try{
             synchronized(DATA){
                 JSONArray all=rows();
                 for(int j=0;j<all.length();j++){
                     JSONObject item=all.getJSONObject(j);
                     if(!visitKey(item).equals(visitKey(source)))continue;
-                    if(item.optLong("modified")!=source.optLong("modified")){message("تم تحديث الزيارة، أعد المحاولة");show(7);return false;}
-                    if(state!=null&&date==0&&checkLocked(checkStamp(item,headingDate()),java.time.ZonedDateTime.now(RIYADH)))return false;
+                    if(item.optLong("modified")!=source.optLong("modified")){message("تم تحديث الزيارة، أعد المحاولة");show(7);return;}
+                    if(state!=null&&date==0&&checkLocked(checkStamp(item,headingDate()),java.time.ZonedDateTime.now(RIYADH)))return;
                     if(state==null)all.put(j,removeFrom(item,3));
                     else{
                         long changed=Math.max(System.currentTimeMillis(),item.optLong("modified")+1);
@@ -5012,12 +4944,11 @@ public class MainActivity extends Activity {
                         }
                         item.put("executionDay",0).put("state",state).put("scheduled",date).put("modified",changed);
                     }
-                    if(persist(all)){show(7);return true;}else message("تعذّر حفظ التغيير");
-                    return false;
+                    if(persist(all))show(7);else message("تعذّر حفظ التغيير");
+                    return;
                 }
             }
         }catch(JSONException e){message("تعذّر تحديث الزيارة");}
-        return false;
     }
     void visitAction(JSONObject r,int index){
         if(reading)return;
@@ -5027,7 +4958,7 @@ public class MainActivity extends Activity {
         if(!cancel&&checkLocked(checkStamp(r,headingDate()),java.time.ZonedDateTime.now(RIYADH)))return;
         askVisit(cancel?"هل تم إلغاء الزيارة / تحويلها لآخر / تعذّر الزيارة؟":"تنفيذ الزيارة؟",cancel?"":detail,
             cancel?"نعم":"تنفيذ",cancel?"لا":"رجوع",cancel?ROSE:SEA,
-            ()->changeVisit(r,cancel?null:"منفّذة",0),cancel?null:r);
+            ()->changeVisit(r,cancel?null:"منفّذة",0));
 
     }
     void visitButtons(LinearLayout box,JSONObject r,int[] widths){
